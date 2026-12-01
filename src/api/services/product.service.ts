@@ -1,5 +1,5 @@
 import type { CreateProductDTO, UpdateProductDTO } from "@/domain/dto/product.dto";
-import type { Product } from "@/domain/models/product";
+import type { Product, ProductOrigin } from "@/domain/models/product";
 import { productRepository } from "../repository/product.repository";
 import { categoryRepository } from "../repository/category.repository";
 import { notFound } from "../errors/http-error";
@@ -10,6 +10,7 @@ export interface ListProductsInput {
   search?: string;
   allStatuses?: boolean;
   status?: string;
+  origin?: ProductOrigin | "all";
 }
 
 export const productService = {
@@ -20,6 +21,7 @@ export const productService = {
       search: input.search,
       allStatuses: input.allStatuses,
       status: input.status,
+      origin: input.origin,
     });
   },
 

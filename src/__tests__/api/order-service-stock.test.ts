@@ -157,7 +157,7 @@ describe("productRepository.isManualProduct()", () => {
     expect(result).toBe(false);
   });
 
-  it("projects only externalId for efficiency", async () => {
+  it("projects only the fields needed to resolve the origin", async () => {
     mockFindOne.mockResolvedValue(makeProductDoc());
 
     await productRepository.isManualProduct(
@@ -166,7 +166,7 @@ describe("productRepository.isManualProduct()", () => {
 
     expect(mockFindOne).toHaveBeenCalledWith(
       { _id: expect.anything() },
-      { projection: { externalId: 1 } }
+      { projection: { externalId: 1, origin: 1 } }
     );
   });
 });

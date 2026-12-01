@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { ProductStatus } from "../models/product";
+import type { ProductOrigin, ProductStatus } from "../models/product";
 
 // Base schema — used as update schema (all fields optional to avoid overwriting existing values)
 const baseProductSchema = z.object({
@@ -73,6 +73,7 @@ export interface ProductResponseDTO {
   attributes?: Array<{ key: string; value: string }>;
   externalId?: string;
   supplier?: string;
+  origin: ProductOrigin;
   lastSyncedAt?: string;
   createdAt: string;
   updatedAt: string;

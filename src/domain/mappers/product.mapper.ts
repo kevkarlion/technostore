@@ -1,5 +1,5 @@
 import type { WithId } from "mongodb";
-import type { Product } from "../models/product";
+import type { Product, ProductOrigin } from "../models/product";
 import type { ProductImage } from "@/types/domain";
 import type { ProductResponseDTO } from "../dto/product.dto";
 
@@ -25,6 +25,7 @@ type ProductDocument = WithId<{
   attributes?: Array<{ key: string; value: string }>;
   externalId?: string;
   supplier?: string;
+  origin?: ProductOrigin;
   costPrice: number;
   profitMargin: number;
   lastSyncedAt?: Date;
@@ -48,6 +49,20 @@ function convertToImages(imageUrls: string[] = []): ProductImage[] {
 }
 
 export const productMapper = {
+  /**
+   * Resuelve el origen del producto.
+   *
+   * El campo `origin` es explícito y manda. Para documentos anteriores al
+   * backfill se deduce del externalId: con externalId viene del proveedor,
+   * sin externalId fue cargado a mano.
+   */
+  resolveOrigin(doc: { origin?: ProductOrigin; externalId?: string }): ProductOrigin {
+    if (doc.origin === "manual" || doc.origin === "supplier") {
+      return doc.origin;
+    }
+    return doc.externalId ? "supplier" : "manual";
+  },
+
   toDomain(doc: ProductDocument): Product {
     return {
       id: doc._id.toString(),
@@ -73,6 +88,7 @@ export const productMapper = {
       attributes: doc.attributes,
       externalId: doc.externalId,
       supplier: doc.supplier,
+      origin: productMapper.resolveOrigin(doc),
       costPrice: doc.costPrice,
       profitMargin: doc.profitMargin,
       lastSyncedAt: doc.lastSyncedAt,
@@ -112,6 +128,7 @@ export const productMapper = {
       attributes: product.attributes,
       externalId: product.externalId,
       supplier: product.supplier,
+      origin: product.origin,
       costPrice: product.costPrice,
       profitMargin: product.profitMargin,
       lastSyncedAt: product.lastSyncedAt?.toISOString(),

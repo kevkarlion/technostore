@@ -3,6 +3,7 @@ import { getDb } from "@/config/db";
 import type { CreateProductDTO, UpdateProductDTO, ScrapedProductDTO } from "@/domain/dto/product.dto";
 import { productMapper } from "@/domain/mappers/product.mapper";
 import type { Product } from "@/domain/models/product";
+import type { ProductOrigin } from "@/domain/models/product";
 import { generateProductSlug, cleanProductName } from "@/domain/mappers/product-to-presentation";
 import { searchEngine } from "@/lib/search/search-engine";
 import { extractFields } from "@/lib/search/field-extractor";
@@ -17,6 +18,33 @@ export interface ListProductsParams {
   search?: string;
   allStatuses?: boolean;
   status?: string;
+  /** Filtra por origen del producto ("all" = sin filtro) */
+  origin?: ProductOrigin | "all";
+}
+
+/**
+ * Condición de origen tolerante a documentos previos al backfill:
+ * si el documento no tiene `origin`, se deduce por la presencia de
+ * externalId (con externalId viene del proveedor; sin externalId, manual).
+ */
+function buildOriginFilter(origin: ProductOrigin): Record<string, any> {
+  if (origin === "manual") {
+    return {
+      $or: [
+        { origin: "manual" },
+        // Sin origin y con externalId ausente o null → cargado a mano
+        { origin: { $exists: false }, externalId: { $in: [null] } },
+      ],
+    };
+  }
+
+  return {
+    $or: [
+      { origin: "supplier" },
+      // Sin origin pero con externalId real → scrapeado
+      { origin: { $exists: false }, externalId: { $exists: true, $ne: null } },
+    ],
+  };
 }
 
 export interface PaginatedResult<T> {
@@ -45,12 +73,27 @@ export const productRepository = {
     } else if (!params.allStatuses) {
       filter.status = "active";
     }
+
+    // La búsqueda y el filtro de origen pueden convivir: van en $and para
+    // que uno no pise el $or del otro.
+    const conditions: Record<string, any>[] = [];
+
     if (params.search && params.search.trim()) {
       const escaped = params.search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      filter.$or = [
-        { name: { $regex: escaped, $options: "i" } },
-        { description: { $regex: escaped, $options: "i" } },
-      ];
+      conditions.push({
+        $or: [
+          { name: { $regex: escaped, $options: "i" } },
+          { description: { $regex: escaped, $options: "i" } },
+        ],
+      });
+    }
+
+    if (params.origin && params.origin !== "all") {
+      conditions.push(buildOriginFilter(params.origin));
+    }
+
+    if (conditions.length > 0) {
+      filter.$and = conditions;
     }
 
     const [docs, total] = await Promise.all([
@@ -118,6 +161,10 @@ export const productRepository = {
 
     const result = await collection.insertOne({
       ...data,
+      // Los productos creados desde el admin son siempre manuales.
+      // El origen se escribe DESPUÉS del spread para que el cliente no pueda
+      // declararse como producto del proveedor.
+      origin: "manual" as ProductOrigin,
       price,
       costPrice: data.costPrice,
       profitMargin: margin,
@@ -254,6 +301,8 @@ export const productRepository = {
       const extractedFields = extractFields(data.name);
       const insertData = {
         ...data,
+        // Todo lo que entra por el scraper viene del proveedor.
+        origin: "supplier" as ProductOrigin,
         costPrice: data.price,
         profitMargin: 0,
         price: data.price,
@@ -281,6 +330,13 @@ export const productRepository = {
       lastSyncedAt: now,
       updatedAt: now,
     };
+
+    // El origen del proveedor se fija una sola vez: un documento scrapeado
+    // nunca puede quedar marcado como manual.
+    if ((existing as any).origin !== "supplier") {
+      updateOperations.origin = "supplier";
+      changes.push("origin");
+    }
 
     // Comparar cada campo
     // NOTE: "price" is NOT compared — it's computed from costPrice + profitMargin
@@ -391,6 +447,13 @@ export const productRepository = {
         supplier,
         externalId: { $nin: externalIds },
         status: "active",
+        // Solo se dan de baja los productos DEL PROVEEDOR. Los manuales nunca
+        // se tocan, y los documentos previos al backfill (sin origin) solo
+        // cuentan cuando tienen un externalId real (no null).
+        $or: [
+          { origin: "supplier" },
+          { origin: { $exists: false }, externalId: { $ne: null } },
+        ],
       },
       {
         $set: {
@@ -696,7 +759,8 @@ export const productRepository = {
 
   /**
    * Check if a product is manually created (not from scraper).
-   * Manual products DON'T have externalId or supplier.
+   * El origen explícito manda; para documentos previos al backfill se cae
+   * al criterio anterior: no tener externalId.
    */
   async isManualProduct(productId: string): Promise<boolean> {
     const db = await getDb();
@@ -704,10 +768,11 @@ export const productRepository = {
 
     const doc = await collection.findOne(
       { _id: new ObjectId(productId) },
-      { projection: { externalId: 1 } }
+      { projection: { externalId: 1, origin: 1 } }
     );
 
-    // If the product has no externalId, it's a manually created product
-    return !!doc && !doc.externalId;
+    if (!doc) return false;
+
+    return productMapper.resolveOrigin(doc as any) === "manual";
   },
 };

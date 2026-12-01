@@ -466,7 +466,7 @@ describe("AdminProducts", () => {
     fireEvent.click(screen.getAllByTitle("Borrar producto")[0]);
 
     expect(
-      screen.getByText(/Esta acción es permanente y no se puede deshacer/i)
+      screen.getByText(/el próximo scrapeo lo vuelve a crear/i)
     ).toBeInTheDocument();
     expect(
       fetch.mock.calls.some(
@@ -673,7 +673,7 @@ describe("AdminProducts", () => {
       screen.getByText(/no vuelve con el próximo scrapeo/i)
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/Esta acción es permanente y no se puede deshacer/i)
+      screen.getByText(/no se puede deshacer/i)
     ).toBeInTheDocument();
   });
 
@@ -696,7 +696,7 @@ describe("AdminProducts", () => {
     fireEvent.click(deleteButtonFor("Teclado Mecánico RGB"));
 
     expect(
-      screen.getByText(/vuelve con el próximo scrapeo/i)
+      screen.getByText(/el próximo scrapeo lo vuelve a crear/i)
     ).toBeInTheDocument();
   });
 });

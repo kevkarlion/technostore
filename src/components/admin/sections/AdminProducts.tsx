@@ -1059,12 +1059,10 @@ export default function AdminProducts() {
         title="Borrar producto"
         message={
           pendingDelete
-            ? `Vas a borrar permanentemente "${cleanProductName(
-                pendingDelete.name
-              )}". Esta acción es permanente y no se puede deshacer. ${
+            ? `Vas a borrar "${cleanProductName(pendingDelete.name)}". ${
                 pendingDelete.origin === "manual"
-                  ? "Es un producto cargado a mano: no vuelve con el próximo scrapeo del proveedor."
-                  : "Es un producto del proveedor: vuelve con el próximo scrapeo."
+                  ? "Es un producto cargado a mano: no vuelve con el próximo scrapeo del proveedor y esta acción no se puede deshacer."
+                  : "Es un producto del proveedor: el próximo scrapeo lo vuelve a crear."
               } Las imágenes almacenadas en Cloudinary no se eliminan.`
             : ""
         }

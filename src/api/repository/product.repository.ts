@@ -4,6 +4,10 @@ import type { CreateProductDTO, UpdateProductDTO, ScrapedProductDTO } from "@/do
 import { productMapper } from "@/domain/mappers/product.mapper";
 import type { Product } from "@/domain/models/product";
 import type { ProductOrigin } from "@/domain/models/product";
+import {
+  MANUAL_ORIGIN_FILTER,
+  SUPPLIER_ORIGIN_FILTER,
+} from "@/domain/product-origin";
 import { generateProductSlug, cleanProductName } from "@/domain/mappers/product-to-presentation";
 import { searchEngine } from "@/lib/search/search-engine";
 import { extractFields } from "@/lib/search/field-extractor";
@@ -28,22 +32,11 @@ export interface ListProductsParams {
  * externalId (con externalId viene del proveedor; sin externalId, manual).
  */
 function buildOriginFilter(origin: ProductOrigin): Record<string, any> {
-  if (origin === "manual") {
-    return {
-      $or: [
-        { origin: "manual" },
-        // Sin origin y con externalId ausente o null → cargado a mano
-        { origin: { $exists: false }, externalId: { $in: [null] } },
-      ],
-    };
-  }
-
   return {
-    $or: [
-      { origin: "supplier" },
-      // Sin origin pero con externalId real → scrapeado
-      { origin: { $exists: false }, externalId: { $exists: true, $ne: null } },
-    ],
+    $or:
+      origin === "manual"
+        ? MANUAL_ORIGIN_FILTER
+        : SUPPLIER_ORIGIN_FILTER,
   };
 }
 
@@ -331,8 +324,9 @@ export const productRepository = {
       updatedAt: now,
     };
 
-    // El origen del proveedor se fija una sola vez: un documento scrapeado
-    // nunca puede quedar marcado como manual.
+    // Un documento que el scraper encuentra por {externalId, supplier} es un
+    // documento del proveedor: su origen se fija en "supplier" aunque viniera
+    // marcado como manual.
     if ((existing as any).origin !== "supplier") {
       updateOperations.origin = "supplier";
       changes.push("origin");
@@ -450,10 +444,7 @@ export const productRepository = {
         // Solo se dan de baja los productos DEL PROVEEDOR. Los manuales nunca
         // se tocan, y los documentos previos al backfill (sin origin) solo
         // cuentan cuando tienen un externalId real (no null).
-        $or: [
-          { origin: "supplier" },
-          { origin: { $exists: false }, externalId: { $ne: null } },
-        ],
+        $or: SUPPLIER_ORIGIN_FILTER,
       },
       {
         $set: {

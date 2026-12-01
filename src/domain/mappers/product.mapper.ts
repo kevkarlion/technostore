@@ -1,5 +1,6 @@
 import type { WithId } from "mongodb";
 import type { Product, ProductOrigin } from "../models/product";
+import { resolveOrigin } from "../product-origin";
 import type { ProductImage } from "@/types/domain";
 import type { ProductResponseDTO } from "../dto/product.dto";
 
@@ -52,15 +53,11 @@ export const productMapper = {
   /**
    * Resuelve el origen del producto.
    *
-   * El campo `origin` es explícito y manda. Para documentos anteriores al
-   * backfill se deduce del externalId: con externalId viene del proveedor,
-   * sin externalId fue cargado a mano.
+   * Delega en la regla de dominio compartida: el campo `origin` explícito
+   * manda y, para documentos anteriores al backfill, se deduce del externalId.
    */
   resolveOrigin(doc: { origin?: ProductOrigin; externalId?: string }): ProductOrigin {
-    if (doc.origin === "manual" || doc.origin === "supplier") {
-      return doc.origin;
-    }
-    return doc.externalId ? "supplier" : "manual";
+    return resolveOrigin(doc);
   },
 
   toDomain(doc: ProductDocument): Product {

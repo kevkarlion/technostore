@@ -17,6 +17,8 @@ const mockProducts = [
     inStock: true,
     categories: ["Periféricos"],
     status: "active",
+    origin: "supplier",
+    supplier: "jotakp",
     images: [{ src: "/img/keyboard.jpg" }],
   },
   {
@@ -27,6 +29,8 @@ const mockProducts = [
     inStock: false,
     categories: ["Periféricos"],
     status: "active",
+    origin: "manual",
+    images: [{ src: "/img/mouse.jpg" }],
   },
 ];
 
@@ -556,5 +560,143 @@ describe("AdminProducts", () => {
     )!;
     const body = JSON.parse((patchCall[1] as RequestInit).body as string);
     expect(body).toMatchObject({ stock: 25, inStock: true });
+  });
+
+  /* ------------------------------------------------------------------ */
+  /*  Origen: badge, filtro y confirmación de borrado                   */
+  /* ------------------------------------------------------------------ */
+
+  function deleteButtonFor(productName: string) {
+    const row = screen
+      .getAllByRole("row")
+      .find((candidate) => within(candidate).queryByText(productName));
+    expect(row).toBeDefined();
+    return within(row!).getAllByTitle("Borrar producto")[0];
+  }
+
+  it("badges a supplier product with the provider name", async () => {
+    const fetch = mockFetch({
+      items: [mockProducts[0]],
+      total: 1,
+      page: 1,
+      limit: 15,
+      totalPages: 1,
+    });
+    vi.stubGlobal("fetch", fetch);
+
+    renderWithProviders(<AdminProducts />);
+
+    await waitFor(() => {
+      expect(screen.getAllByText("Teclado Mecánico RGB").length).toBeGreaterThan(0);
+    });
+
+    const badges = screen
+      .getAllByTestId("product-origin-badge")
+      .map((badge) => badge.textContent);
+    expect(badges.length).toBeGreaterThan(0);
+    expect(badges.every((label) => label === "Cappelletti")).toBe(true);
+  });
+
+  it("badges a manual product as Manual", async () => {
+    const fetch = mockFetch({
+      items: [mockProducts[1]],
+      total: 1,
+      page: 1,
+      limit: 15,
+      totalPages: 1,
+    });
+    vi.stubGlobal("fetch", fetch);
+
+    renderWithProviders(<AdminProducts />);
+
+    await waitFor(() => {
+      expect(screen.getAllByText("Mouse Inalámbrico").length).toBeGreaterThan(0);
+    });
+
+    const badges = screen
+      .getAllByTestId("product-origin-badge")
+      .map((badge) => badge.textContent);
+    expect(badges.length).toBeGreaterThan(0);
+    expect(badges.every((label) => label === "Manual")).toBe(true);
+  });
+
+  it("filters the list by origin", async () => {
+    const fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: () =>
+        Promise.resolve({
+          items: mockProducts,
+          total: 30,
+          page: 1,
+          limit: 15,
+          totalPages: 2,
+        }),
+    });
+    vi.stubGlobal("fetch", fetch);
+
+    renderWithProviders(<AdminProducts />);
+
+    await waitFor(() => {
+      expect(screen.getAllByText("Teclado Mecánico RGB").length).toBeGreaterThan(0);
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Manual" }));
+
+    await waitFor(() => {
+      const calls = vi.mocked(fetch).mock.calls;
+      const lastUrl = calls[calls.length - 1]?.[0] as string;
+      expect(lastUrl).toContain("origin=manual");
+      expect(lastUrl).toContain("page=1");
+    });
+  });
+
+  it("warns that a manual product does not come back with the scrape", async () => {
+    const fetch = mockFetch({
+      items: mockProducts,
+      total: mockProducts.length,
+      page: 1,
+      limit: 15,
+      totalPages: 1,
+    });
+    vi.stubGlobal("fetch", fetch);
+
+    renderWithProviders(<AdminProducts />);
+
+    await waitFor(() => {
+      expect(screen.getAllByText("Mouse Inalámbrico").length).toBeGreaterThan(0);
+    });
+
+    fireEvent.click(deleteButtonFor("Mouse Inalámbrico"));
+
+    expect(
+      screen.getByText(/no vuelve con el próximo scrapeo/i)
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Esta acción es permanente y no se puede deshacer/i)
+    ).toBeInTheDocument();
+  });
+
+  it("warns that a supplier product comes back with the next scrape", async () => {
+    const fetch = mockFetch({
+      items: mockProducts,
+      total: mockProducts.length,
+      page: 1,
+      limit: 15,
+      totalPages: 1,
+    });
+    vi.stubGlobal("fetch", fetch);
+
+    renderWithProviders(<AdminProducts />);
+
+    await waitFor(() => {
+      expect(screen.getAllByText("Teclado Mecánico RGB").length).toBeGreaterThan(0);
+    });
+
+    fireEvent.click(deleteButtonFor("Teclado Mecánico RGB"));
+
+    expect(
+      screen.getByText(/vuelve con el próximo scrapeo/i)
+    ).toBeInTheDocument();
   });
 });

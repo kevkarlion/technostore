@@ -15,10 +15,10 @@ Los productos del catálogo llegan de dos fuentes: el scrapeo de la web de Cappe
 ## Tasks
 
 - **T1** — (S1, S2, S6, S7) Origen en el dominio: tipo `origin`, campo en el modelo, DTO de respuesta, mapper con default por `externalId`, `create()` writes manual, `atomicUpsertByExternalId()` writes supplier. Route: inline, test-first. Commit: `feat(product): add explicit origin field to product model`.
-- **T2** — (S3) Filtro por origen en el listado: `origin` en `ListProductsParams`, en `findPaginated` y en el query param de `/api/products`. Route: inline, test-first. Commit: `feat(product): filter product list by origin`.
-- **T3** — (S6) Backfill de `origin` sobre la colección `products` + índice por origen. Route: inline (script), commit: `feat(product): backfill product origin`.
-- **T4** — (S3, S4, S5) Admin: tabs de filtro por origen, badge por origen, confirmación de borrado que marca el producto manual como irreversible. Route: inline, test-first. Commit: `feat(admin): separate manual and supplier products`.
-- **T5** — (S1..S7) Tests de la unidad (mapper, repository, controller, admin) y documentación del origen. Route: inline. Commit: `test(product): cover product origin rules`.
+- **T2** — (S3) Filtro por origen en el listado: `origin` en `ListProductsParams`, en `findPaginated` y en el query param de `/api/products`. Route: inline, test-first. Commit: `23bba20` `feat(product): add explicit origin field to products`.
+- **T3** — (S6) Backfill de `origin` sobre la colección `products` + índice por origen. Route: inline (script), commit: pendiente.
+- **T4** — (S3, S4, S5) Admin: tabs de filtro por origen, badge por origen, confirmación de borrado que marca el producto manual como irreversible. Route: inline, test-first. Commit: pendiente.
+- **T5** — (S1..S7) Tests de la unidad (mapper, repository, controller, admin) y documentación del origen. Route: inline. Commit: pendiente.
 
 ## Log
 
@@ -28,3 +28,5 @@ Los productos del catálogo llegan de dos fuentes: el scrapeo de la web de Cappe
 - **L4** — Desviación documentada del valor del enum: se implementa `origin: "manual" | "supplier"` en vez de `"manual" | "jotakp"`, porque el nombre del proveedor se deriva de `SUPPLIER_URL` (`src/lib/scraper/config.ts`) y no puede hardcodearse en el dominio. La identidad del proveedor sigue en el campo `supplier` ya existente. El badge renderiza "Cappelletti" para el proveedor jotakp, según S4.
 - **L5** — Dato huérfano detectado: `Teclado USB Genius IA KB-100XP (31310050401)` tiene `supplier: "jotakp"` y `externalId: null`; `markDiscontinued` lo matcheaba (su `externalId: null` no entra en el `$nin`) y lo marcó discontinuado, mientras `isManualProduct()` lo trata como manual. Además duplica el slug del scrapeado real (`externalId: 20029`). Con `origin` explícito y `markDiscontinued` acotado al origen del proveedor, queda fuera del borrado automático; la limpieza del duplicado la decide el usuario desde el admin.
 - **L6** — Fuera de alcance de este trabajo (queda reportado): `DELETE /api/products` → `deleteAll()` borra también los productos manuales; los 38 manuales activos tienen `inStock: false` y el front muestra "Out of stock" en `app/(main)/productos/[slug]/product-gallery.tsx`; los manuales no tienen `attributes` (specs vacías) ni `brand` en 12 de 39.
+- **L7** — Corte de slice: `23bba20` (572 líneas autorales, T1+T2) es la primera unidad de trabajo; el resto de la feature (backfill, admin, tests/docs) va en commits separados.
+- **L8** — Estado de la suite al cerrar T1+T2: 194/195 tests en verde. El fallo de `src/__tests__/components/AdminMargins.test.tsx` ("Margen medio (15-30%)") es preexistente en `main` (verificado con `git stash`). El error de tipos `src/components/layout/progressive-navbar.tsx(267,14): TS17008` también es preexistente.

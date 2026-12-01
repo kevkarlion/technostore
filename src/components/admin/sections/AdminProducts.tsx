@@ -34,6 +34,44 @@ interface Product {
   category: string;
   status: string;
   imageUrl?: string;
+  /** Origen explícito del producto */
+  origin?: "manual" | "supplier";
+  /** Nombre del proveedor (solo productos scrapeados) */
+  supplier?: string;
+}
+
+/**
+ * Etiquetas legibles de los proveedores conocidos. El identificador técnico
+ * viene del dominio del proveedor (jotakp.dyndns.org); el nombre comercial
+ * es el que se muestra en el badge.
+ */
+const SUPPLIER_LABELS: Record<string, string> = {
+  jotakp: "Cappelletti",
+};
+
+function originBadgeLabel(origin?: string, supplier?: string): string {
+  if (origin === "manual") return "Manual";
+  const key = (supplier || "").toLowerCase();
+  return SUPPLIER_LABELS[key] || supplier || "Scraped";
+}
+
+function OriginBadge({
+  origin,
+  supplier,
+}: {
+  origin?: string;
+  supplier?: string;
+}) {
+  const isManual = origin === "manual";
+  return (
+    <Badge
+      tone={isManual ? "warning" : "default"}
+      className="mt-1 w-fit"
+      data-testid="product-origin-badge"
+    >
+      {originBadgeLabel(origin, supplier)}
+    </Badge>
+  );
 }
 
 interface FetchResponse {
@@ -45,6 +83,8 @@ interface FetchResponse {
 }
 
 const ITEMS_PER_PAGE = 15;
+
+type OriginFilter = "all" | "manual" | "supplier";
 
 export default function AdminProducts() {
   const [products, setProducts] = useState<Product[]>([]);
@@ -60,6 +100,8 @@ export default function AdminProducts() {
   const [statusFilter, setStatusFilter] = useState(
     () => useAdminStore.getState().navState.products.status
   );
+  // Filtro por origen: "all" | "manual" | "supplier"
+  const [originFilter, setOriginFilter] = useState<OriginFilter>("all");
   const [currentPage, setCurrentPage] = useState(
     () => useAdminStore.getState().navState.products.page
   );
@@ -106,7 +148,7 @@ export default function AdminProducts() {
     setCurrentPage(1);
   }
 
-  const fetchProducts = useCallback(async (search: string, page: number, status: string) => {
+  const fetchProducts = useCallback(async (search: string, page: number, status: string, origin: OriginFilter) => {
     // Cancel any in-flight request
     if (abortRef.current) {
       try {
@@ -129,6 +171,7 @@ export default function AdminProducts() {
         params.set("status", status);
       }
       if (search.trim()) params.set("search", search.trim());
+      if (origin && origin !== "all") params.set("origin", origin);
 
       const res = await fetch(`/api/products?${params.toString()}`, {
         signal: abortRef.current.signal,
@@ -150,6 +193,8 @@ export default function AdminProducts() {
         inStock: p.inStock ?? false,
         category: p.categories?.[0] || "Sin categoría",
         status: p.status || "active",
+        origin: p.origin,
+        supplier: p.supplier,
         imageUrl: p.images?.[0]?.src || p.imageUrls?.[0] || p.cloudinaryUrls?.[0],
       }));
 
@@ -181,10 +226,10 @@ export default function AdminProducts() {
     }, 350);
   };
 
-  // Fetch cuando cambia searchQuery, currentPage o statusFilter en el store
+  // Fetch cuando cambia searchQuery, currentPage, statusFilter u originFilter
   useEffect(() => {
-    fetchProducts(searchQuery, currentPage, statusFilter);
-  }, [searchQuery, currentPage, statusFilter, fetchProducts]);
+    fetchProducts(searchQuery, currentPage, statusFilter, originFilter);
+  }, [searchQuery, currentPage, statusFilter, originFilter, fetchProducts]);
 
   // Cleanup del debounce y abort controller
   useEffect(() => {
@@ -303,7 +348,7 @@ export default function AdminProducts() {
         <div className="flex flex-col items-center justify-center rounded-xl border border-rose-800/50 bg-rose-950/20 py-16">
           <AlertTriangle className="h-12 w-12 text-rose-400" />
           <p className="mt-4 text-sm text-rose-400">{error}</p>
-          <Button onClick={() => fetchProducts(searchQuery, currentPage, statusFilter)} className="mt-4">
+          <Button onClick={() => fetchProducts(searchQuery, currentPage, statusFilter, originFilter)} className="mt-4">
             <RefreshCw className="mr-2 h-4 w-4" />
             Reintentar
           </Button>
@@ -347,7 +392,7 @@ export default function AdminProducts() {
             </Button>
             <Button
               variant="outline"
-              onClick={() => fetchProducts(searchQuery, currentPage, statusFilter)}
+              onClick={() => fetchProducts(searchQuery, currentPage, statusFilter, originFilter)}
               disabled={loading}
               className="px-3 sm:px-4"
             >
@@ -360,28 +405,57 @@ export default function AdminProducts() {
         </div>
       </div>
 
-      {/* Status Filter */}
-      <div className="flex gap-1 rounded-lg border border-slate-800 bg-slate-950/50 p-1 w-fit">
-        {(["all", "active", "discontinued"] as const).map((value) => (
-          <button
-            key={value}
-            onClick={() => {
-              setStatusFilter(value);
-              setCurrentPage(1);
-            }}
-            className={`rounded-md px-3.5 py-1.5 text-sm font-medium transition ${
-              statusFilter === value
-                ? "bg-[var(--accent)] text-zinc-900 shadow-sm"
-                : "text-[var(--foreground-muted)] hover:text-[var(--foreground)]"
-            }`}
-          >
-            {value === "all"
-              ? "Todos"
-              : value === "active"
-              ? "Activos"
-              : "Descontinuados"}
-          </button>
-        ))}
+      {/* Status Filter + Origin Filter */}
+      <div className="flex flex-wrap items-center gap-3">
+        <div
+          role="group"
+          aria-label="Filtro por estado"
+          className="flex gap-1 rounded-lg border border-slate-800 bg-slate-950/50 p-1 w-fit"
+        >
+          {(["all", "active", "discontinued"] as const).map((value) => (
+            <button
+              key={value}
+              onClick={() => {
+                setStatusFilter(value);
+                setCurrentPage(1);
+              }}
+              className={`rounded-md px-3.5 py-1.5 text-sm font-medium transition ${
+                statusFilter === value
+                  ? "bg-[var(--accent)] text-zinc-900 shadow-sm"
+                  : "text-[var(--foreground-muted)] hover:text-[var(--foreground)]"
+              }`}
+            >
+              {value === "all"
+                ? "Todos"
+                : value === "active"
+                ? "Activos"
+                : "Descontinuados"}
+            </button>
+          ))}
+        </div>
+
+        <div
+          role="group"
+          aria-label="Filtro por origen"
+          className="flex gap-1 rounded-lg border border-slate-800 bg-slate-950/50 p-1 w-fit"
+        >
+          {(["all", "manual", "supplier"] as const).map((value) => (
+            <button
+              key={value}
+              onClick={() => {
+                setOriginFilter(value);
+                setCurrentPage(1);
+              }}
+              className={`rounded-md px-3.5 py-1.5 text-sm font-medium transition ${
+                originFilter === value
+                  ? "bg-[var(--accent)] text-zinc-900 shadow-sm"
+                  : "text-[var(--foreground-muted)] hover:text-[var(--foreground)]"
+              }`}
+            >
+              {value === "all" ? "Todos" : value === "manual" ? "Manual" : "Scraped"}
+            </button>
+          ))}
+        </div>
       </div>
 
       {/* Stats Cards */}
@@ -505,6 +579,10 @@ export default function AdminProducts() {
                         {cleanProductName(product.name)}
                       </span>
                     </div>
+                    <OriginBadge
+                      origin={product.origin}
+                      supplier={product.supplier}
+                    />
                   </td>
                   <td className="px-3 py-3">
                     <span className="text-sm text-[var(--foreground-muted)]">
@@ -722,6 +800,10 @@ export default function AdminProducts() {
                   <p className="mt-0.5 text-xs text-[var(--foreground-muted)]">
                     {product.category}
                   </p>
+                  <OriginBadge
+                    origin={product.origin}
+                    supplier={product.supplier}
+                  />
                 </div>
                 <Button
                   variant="ghost"
@@ -939,7 +1021,7 @@ export default function AdminProducts() {
       <ProductFormModal
         open={showProductForm}
         onClose={() => { setShowProductForm(false); setEditProduct(null); }}
-        onSuccess={() => fetchProducts(searchQuery, currentPage, statusFilter)}
+        onSuccess={() => fetchProducts(searchQuery, currentPage, statusFilter, originFilter)}
         editProduct={editProduct}
       />
 
@@ -979,7 +1061,11 @@ export default function AdminProducts() {
           pendingDelete
             ? `Vas a borrar permanentemente "${cleanProductName(
                 pendingDelete.name
-              )}". Esta acción es permanente y no se puede deshacer. Las imágenes almacenadas en Cloudinary no se eliminan.`
+              )}". Esta acción es permanente y no se puede deshacer. ${
+                pendingDelete.origin === "manual"
+                  ? "Es un producto cargado a mano: no vuelve con el próximo scrapeo del proveedor."
+                  : "Es un producto del proveedor: vuelve con el próximo scrapeo."
+              } Las imágenes almacenadas en Cloudinary no se eliminan.`
             : ""
         }
         confirmLabel="Sí, borrar producto"

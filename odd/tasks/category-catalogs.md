@@ -106,6 +106,7 @@ Rules enforced by the service layer:
 - **T3** — (S9, S10) Migration scripts + `seed-categories.ts` non-destructive fix. Route: parent. Commit: pendiente.
 - **T4** — (S8) Admin UI: real category tree with move/reorder/soft delete, cascading selector in the product form, margin inheritance from the nearest ancestor. Route: delegated writer. Commit: pendiente.
 - **T5** — (S10, S11) Compatibility verification: scraper dry run against the migrated data, storefront regression checks, full suite. Route: parent. Commit: pendiente.
+- **T6** — (S1, S11) Storefront: the navigation must show both roots from the database (today it is a hardcoded constant) and the category page must list the products of a node and its descendants, otherwise re-pointing the manual products orphans them from the catalog. Route: delegated writer. Commit: pendiente.
 
 ## Log
 
@@ -114,3 +115,11 @@ Rules enforced by the service layer:
 - **L3** — Decisiones del usuario: (1) árbol propio por catálogo, (2) productos por slug inmutable, (3) soft delete en cascada a hijos con productos intactos, (4) **Opción A** (slugs de Importados namespacados con prefijo `importados-`).
 - **L4** — La base cambió desde el backfill de `origin`: el documento huérfano fue reparado (ahora `externalId: "20029"`, `origin: "supplier"`, `active`) y los manuales son **38, todos activos, sin huérfano**. Quedan 2 colisiones de slug entre productos scrapeados (no bloquean esta feature).
 - **L5** — La rama `feat/category-catalogs` sale de `feat/product-origin` (apila): el catálogo del producto se deriva de `product.origin`.
+- **L6** — T1+T2 commiteados en `71f839d`. El worker agrego un `cascade` opcional al contrato; se ajusto a **cascada siempre** (decision bloqueada 3): el pre-flight lo da `GET /api/categories/[id]/impact`.
+- **L7** — Corregí un N+1 del worker: el GET público contaba productos con una query por categoría (141+ por request). Ahora `countProductsBySlugs` hace UNA agregación y el test lo fija (`categoryService > counts the products of every category with a single query`).
+- **L8** — T3 ejecutado sobre `ecommerce`:
+  - `scripts/migrate-categories-tree.ts`: creados los roots `capelletti` (supplier) e `importados` (manual); 141 categorías migradas a `parentId` ObjectId + `path` + `depth` + `source` + `position`; 0 sin resolver; índices `slug` unique, `parentId+position`, `path`, `source+deletedAt` creados.
+  - `scripts/seed-importados-categories.ts`: 11 nodos del árbol importados (root + 5 padres + 5 hojas) con slugs `importados-*` y `path` tipo `importados/hardware/placas-de-video`.
+  - Los slugs del proveedor NO cambiaron (`discos-m2` sigue siendo `discos-m2`), así que ni las URLs ni las referencias de los 4119 productos scrapeados se mueven.
+  - **`scripts/migrate-manual-products.ts` queda retenido**: re-apuntar los 38 productos manuales a `importados-*` los dejaría fuera de la navegación del catálogo hasta que el storefront muestre el árbol importado (T6). Se corre al final.
+- **L9** — Estado verificado tras la migración: 153 categorías (142 supplier + 11 manual); depth 1/2/3 correctos; 0 productos apuntan todavía a slugs importados.

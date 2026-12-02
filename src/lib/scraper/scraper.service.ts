@@ -4,6 +4,7 @@ import { transformProducts } from "./data-transformer";
 import { uploadProductImages, downloadProductImages } from "./image-downloader";
 import { getDb } from "@/config/db";
 import { productRepository } from "@/api/repository/product.repository";
+import { markCategoryProductsDiscontinued } from "./mark-discontinued";
 import { scraperRunRepository } from "@/api/repository/scraper-run.repository";
 import type { ScraperConfig, ScraperResult, RawProduct, ScraperRunRequest, ScraperRun, CheckpointData } from "./types";
 import { ScraperError } from "./types";
@@ -1165,36 +1166,15 @@ export class ScraperService {
         if (categoryId) {
           console.log(`[Scraper] Marking discontinued products for category: ${categoryId}`);
           
-          // Obtener productos actuales de esa categoría en la DB
           const db = await getDb();
           const productsCollection = db.collection("products");
-          const existingProducts = await productsCollection.find({
-            supplier: this.config.supplier,
-            categories: categoryId,
-            status: "active"
-          }).toArray();
-          
-          const existingIds = existingProducts.map(p => p.externalId);
-          const scrapedIds = seenExternalIds;
-          
-          // Los que estaban pero ya no aparecieron en el scrapeo
-          const disappearedIds = existingIds.filter(id => !scrapedIds.includes(id));
-          
-          if (disappearedIds.length > 0) {
-            const result = await productsCollection.updateMany(
-              {
-                supplier: this.config.supplier,
-                externalId: { $in: disappearedIds },
-                categories: categoryId
-              },
-              {
-                $set: {
-                  status: "discontinued",
-                  discontinuedAt: new Date()
-                }
-              }
-            );
-            discontinuedCount = result.modifiedCount;
+          discontinuedCount = await markCategoryProductsDiscontinued(
+            productsCollection,
+            this.config.supplier,
+            categoryId,
+            seenExternalIds
+          );
+          if (discontinuedCount > 0) {
             console.log(`[Scraper] Marked ${discontinuedCount} products as discontinued in ${categoryId}`);
           }
         }

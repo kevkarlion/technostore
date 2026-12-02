@@ -1,5 +1,5 @@
 import type { CreateProductDTO, UpdateProductDTO } from "@/domain/dto/product.dto";
-import type { Product } from "@/domain/models/product";
+import type { Product, ProductOrigin } from "@/domain/models/product";
 import { productRepository } from "../repository/product.repository";
 import { categoryRepository } from "../repository/category.repository";
 import { notFound } from "../errors/http-error";
@@ -10,6 +10,7 @@ export interface ListProductsInput {
   search?: string;
   allStatuses?: boolean;
   status?: string;
+  origin?: ProductOrigin | "all";
 }
 
 export const productService = {
@@ -20,6 +21,7 @@ export const productService = {
       search: input.search,
       allStatuses: input.allStatuses,
       status: input.status,
+      origin: input.origin,
     });
   },
 
@@ -45,12 +47,23 @@ export const productService = {
   async createProduct(dto: CreateProductDTO): Promise<Product> {
     let productData = { ...dto };
 
-    // Inherit profitMargin from category if not explicitly provided
+    // Inherit profitMargin from the nearest selected category ancestor that
+    // defines one. The parent chain mirrors the materialized path and avoids
+    // guessing namespaced slugs from logical path segments.
     if (dto.profitMargin === undefined && dto.costPrice !== undefined && dto.categories && dto.categories.length > 0) {
       try {
-        const category = await categoryRepository.findBySlug(dto.categories[0]);
-        if (category?.defaultProfitMargin != null) {
-          productData.profitMargin = category.defaultProfitMargin;
+        let category = await categoryRepository.findBySlug(dto.categories[0]);
+        const visited = new Set<string>();
+
+        while (category && !visited.has(category.id)) {
+          visited.add(category.id);
+          if (category.defaultProfitMargin != null) {
+            productData.profitMargin = category.defaultProfitMargin;
+            break;
+          }
+          category = category.parentId
+            ? await categoryRepository.findById(category.parentId)
+            : null;
         }
       } catch (err) {
         console.warn("[ProductService] Could not resolve category margin:", err);

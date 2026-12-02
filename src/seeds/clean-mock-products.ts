@@ -7,17 +7,26 @@ import { getDb } from "@/config/db";
  * gabinete, fuente, silla, joystick, streaming, parlantes, almacenamiento, mother,
  * monitorAcc, cable, webcam, microfono, mousepad, router
  *
- * Los productos reales del scraper tienen supplier: "jotakp".
+ * Los productos reales del scraper tienen supplier: "jotakp" y los cargados a
+ * mano en el admin tienen origin: "manual". OJO: algunas categorías mock
+ * (parlantes, almacenamiento, cable) coinciden con categorías reales, así que
+ * borrar por categoría sola mataba productos reales. El seed mock se
+ * reconoce por sus imágenes de picsum.photos: ese es el único criterio.
  *
  * Uso: DOTENV_CONFIG_PATH=.env.local npx tsx src/seeds/clean-mock-products.ts
  */
 
-const MOCK_CATEGORIES = [
-  "teclado", "mouse", "auriculares", "monitor", "gpu", "cpu",
-  "gabinete", "fuente", "silla", "joystick", "streaming", "parlantes",
-  "almacenamiento", "mother", "monitorAcc", "cable", "webcam", "microfono",
-  "mousepad", "router",
-];
+/**
+ * Los productos del seed mock son los únicos con imágenes de picsum.photos
+ * y sin externalId. Un producto cargado a mano en el admin puede tener una
+ * categoría que coincide con una mock (teclado, mouse, parlantes,
+ * almacenamiento, cable, router, ...), así que la categoría no sirve para
+ * distinguirlos.
+ */
+const MOCK_PRODUCT_FILTER = {
+  imageUrls: /picsum\.photos/,
+  externalId: { $in: [null] },
+};
 
 async function clean() {
   const db = await getDb();
@@ -31,18 +40,12 @@ async function clean() {
   const realProducts = await collection.countDocuments({ supplier: "jotakp" });
   console.log(`🏪 Productos reales (jotakp): ${realProducts}`);
 
-  // Contar productos mock
-  const mockProducts = await collection.countDocuments({
-    categories: { $in: MOCK_CATEGORIES },
-    supplier: { $ne: "jotakp" },
-  });
+  // Contar productos mock (los del seed: imagenes de picsum.photos)
+  const mockProducts = await collection.countDocuments(MOCK_PRODUCT_FILTER);
   console.log(`🎭 Productos mock a borrar: ${mockProducts}`);
 
-  // Borrar productos mock (sin supplier=jotakp y con categorías mock)
-  const result = await collection.deleteMany({
-    categories: { $in: MOCK_CATEGORIES },
-    supplier: { $ne: "jotakp" },
-  });
+  // Borrar productos mock (imagenes de picsum.photos y sin externalId)
+  const result = await collection.deleteMany(MOCK_PRODUCT_FILTER);
 
   const totalAfter = await collection.countDocuments();
   console.log(`🗑️ Productos borrados: ${result.deletedCount}`);

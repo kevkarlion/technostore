@@ -6,6 +6,13 @@ import { Input } from "@/components/ui/input";
 import { X, Loader2, Upload, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import CategoryDropdown from "./CategoryDropdown";
+import type { CategoryDropdownCategory } from "./CategoryDropdown";
+import {
+  CATALOG_ROOT_SLUGS,
+  catalogForCategories,
+  catalogForProductOrigin,
+} from "@/domain/catalog";
+import type { ProductOrigin } from "@/domain/models/product";
 
 interface ProductFormModalProps {
   open: boolean;
@@ -26,10 +33,11 @@ interface ProductFormModalProps {
     cloudinaryUrls?: string[];
     costPrice?: number;
     profitMargin?: number;
+    origin?: ProductOrigin;
   } | null;
 }
 
-interface Category {
+interface Category extends CategoryDropdownCategory {
   id: string;
   name: string;
   slug: string;
@@ -57,6 +65,11 @@ const defaultForm = {
 };
 
 type FormErrors = Partial<Record<keyof typeof defaultForm, string>>;
+
+function filterCatalogTree(items: Category[], catalog: "capelletti" | "importados") {
+  const rootSlug = CATALOG_ROOT_SLUGS[catalog];
+  return items.filter((item) => item.slug === rootSlug);
+}
 
 const isEditing = (p: ProductFormModalProps["editProduct"]): p is NonNullable<ProductFormModalProps["editProduct"]> =>
   p !== null && p !== undefined;
@@ -121,21 +134,52 @@ export default function ProductFormModal({
     setErrors({});
   }, [open, editProduct]);
 
-  // Cargar categorías al abrir el modal
+  // Load only the catalog that owns the product.
   useEffect(() => {
     if (!open) return;
-    setLoadingCategories(true);
-    fetch("/api/categories")
-      .then((res) => res.json())
-      .then((data) => {
-        setCategories(data.items || []);
-      })
-      .catch((err) => {
+    let cancelled = false;
+
+    const load = async () => {
+      setLoadingCategories(true);
+      try {
+        let origin: ProductOrigin = editProduct?.origin ?? "manual";
+        let currentCategories: string[] = editProduct?.categories ?? [];
+
+        if (!editProduct?.origin && productId) {
+          const productResponse = await fetch(`/api/products/${productId}`);
+          if (productResponse.ok) {
+            const product = await productResponse.json();
+            origin = product.origin === "supplier" ? "supplier" : "manual";
+            currentCategories = product.categories ?? [];
+          }
+        }
+
+        // The catalog of a product is the one its CURRENT categories belong
+        // to: a product loaded by hand can still sit in the supplier tree
+        // until the imported catalog is published on the storefront.
+        const catalog = catalogForCategories(currentCategories) ??
+          catalogForProductOrigin(origin);
+        const source = catalog === "importados" ? "manual" : "supplier";
+
+        const response = await fetch(`/api/categories?tree=1&source=${source}`);
+        if (!response.ok) throw new Error("Error al cargar categorías");
+        const data = await response.json();
+        if (!cancelled) {
+          setCategories(filterCatalogTree(data.items || [], catalog));
+        }
+      } catch (err) {
         console.error("[ProductForm] Error loading categories:", err);
-        toast.error("Error al cargar categorías");
-      })
-      .finally(() => setLoadingCategories(false));
-  }, [open]);
+        if (!cancelled) toast.error("Error al cargar categorías");
+      } finally {
+        if (!cancelled) setLoadingCategories(false);
+      }
+    };
+
+    load();
+    return () => {
+      cancelled = true;
+    };
+  }, [open, editProduct?.origin, editProduct?.categories, productId]);
 
   if (!open) return null;
 

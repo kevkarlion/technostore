@@ -1,5 +1,16 @@
 export type ProductStatus = "draft" | "active" | "inactive" | "discontinued";
 
+/**
+ * Origen del producto.
+ *
+ * - "supplier": viene del scrapeo del proveedor (Cappelletti / jotakp).
+ * - "manual": lo cargó el admin a mano.
+ *
+ * Es un dato explícito: antes el origen se deducía de la AUSENCIA de
+ * externalId, lo que confundió un documento con supplier + externalId null.
+ */
+export type ProductOrigin = "manual" | "supplier";
+
 /** Key-value pair for product attributes/specs */
 export interface ProductAttribute {
   key: string;
@@ -34,6 +45,8 @@ export interface Product {
   // Scraper fields
   externalId?: string;
   supplier?: string;
+  /** Origen explícito del producto (manual o del proveedor) */
+  origin: ProductOrigin;
   /** Última vez que se sincronizó (scrapeo) */
   lastSyncedAt?: Date;
   /** Última vez que se vio el producto en la web */

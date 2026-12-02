@@ -2,6 +2,8 @@
 
 Este documento describe el flujo de trabajo del sistema de scraping para el sitio de Cappelletti Informática.
 
+Para la distinción explícita entre productos cargados a mano y productos scrapeados del proveedor, ver [Origen del producto](product-origin.md).
+
 ---
 
 ## 📋 Resumen

@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import CategoryDropdown from "./CategoryDropdown";
+import type { CategoryDropdownCategory } from "./CategoryDropdown";
 
 interface NewProductModalProps {
   open: boolean;
@@ -18,7 +19,7 @@ interface NewProductModalProps {
   onSuccess: () => void;
 }
 
-interface Category {
+interface Category extends CategoryDropdownCategory {
   id: string;
   name: string;
   slug: string;
@@ -74,7 +75,7 @@ export default function NewProductModal({
   useEffect(() => {
     if (!open) return;
     setLoadingCategories(true);
-    fetch("/api/categories")
+    fetch("/api/categories?tree=1&source=manual")
       .then((res) => res.json())
       .then((data) => {
         setCategories(data.items || []);

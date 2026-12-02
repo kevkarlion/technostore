@@ -60,11 +60,11 @@ export default async function CategoryPage({ params, searchParams }: CategoryPag
   const category = await categoryRepository.findBySlug(slug);
   if (!category) return notFound();
 
-  // Get all categories to find subcategories of this parent
-  const allCategories = await categoryRepository.findAll();
-  const subcategories = allCategories.filter(
-    (cat) => cat.parentId === slug
-  );
+  // Get the subcategories of this parent.
+  // `parentId` is an ObjectId (the category tree now has a real foreign key),
+  // so the children are resolved through the repository instead of comparing
+  // the parent id against the slug.
+  const subcategories = await categoryRepository.findChildren(category.id);
 
   // If this is a parent category with subcategories, show subcategory links
   if (subcategories.length > 0) {

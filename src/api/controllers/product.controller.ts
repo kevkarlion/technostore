@@ -14,6 +14,7 @@ const listQuerySchema = z.object({
   search: z.string().optional(),
   allStatuses: z.coerce.boolean().optional(),
   status: z.enum(["active", "discontinued"]).optional(),
+  origin: z.enum(["all", "manual", "supplier"]).optional(),
 });
 
 export const productController = {
@@ -25,6 +26,7 @@ export const productController = {
       search: url.searchParams.get("search") ?? undefined,
       allStatuses: url.searchParams.get("allStatuses") ?? undefined,
       status: url.searchParams.get("status") ?? undefined,
+      origin: url.searchParams.get("origin") ?? undefined,
     });
     if (!parsed.success) {
       throw badRequest("Invalid query params", parsed.error.flatten());

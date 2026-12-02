@@ -35,6 +35,52 @@ describe("ProductFormModal", () => {
     vi.restoreAllMocks();
   });
 
+  it("requests the imported catalog for a new manual product", async () => {
+    const fetch = mockProductApi();
+    vi.stubGlobal("fetch", fetch);
+
+    render(
+      <ProductFormModal open onClose={vi.fn()} onSuccess={vi.fn()} />
+    );
+
+    await waitFor(() => {
+      expect(fetch).toHaveBeenCalledWith(
+        "/api/categories?tree=1&source=manual"
+      );
+    });
+  });
+
+  it("requests the supplier catalog when editing a supplier product", async () => {
+    const fetch = mockProductApi();
+    vi.stubGlobal("fetch", fetch);
+
+    render(
+      <ProductFormModal
+        open
+        onClose={vi.fn()}
+        onSuccess={vi.fn()}
+        editProduct={{
+          id: "supplier-product",
+          name: "Producto del proveedor",
+          price: 100,
+          currency: "USD",
+          stock: 1,
+          inStock: true,
+          status: "active",
+          categories: [],
+          imageUrls: [],
+          origin: "supplier",
+        }}
+      />
+    );
+
+    await waitFor(() => {
+      expect(fetch).toHaveBeenCalledWith(
+        "/api/categories?tree=1&source=supplier"
+      );
+    });
+  });
+
   it("sends the entered cost price when creating a product", async () => {
     const fetch = mockProductApi();
     vi.stubGlobal("fetch", fetch);

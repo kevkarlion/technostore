@@ -3,6 +3,11 @@ import { getDb } from "@/config/db";
 import type { CreateProductDTO, UpdateProductDTO, ScrapedProductDTO } from "@/domain/dto/product.dto";
 import { productMapper } from "@/domain/mappers/product.mapper";
 import type { Product } from "@/domain/models/product";
+import type { ProductOrigin } from "@/domain/models/product";
+import {
+  MANUAL_ORIGIN_FILTER,
+  SUPPLIER_ORIGIN_FILTER,
+} from "@/domain/product-origin";
 import { generateProductSlug, cleanProductName } from "@/domain/mappers/product-to-presentation";
 import { searchEngine } from "@/lib/search/search-engine";
 import { extractFields } from "@/lib/search/field-extractor";
@@ -17,6 +22,22 @@ export interface ListProductsParams {
   search?: string;
   allStatuses?: boolean;
   status?: string;
+  /** Filtra por origen del producto ("all" = sin filtro) */
+  origin?: ProductOrigin | "all";
+}
+
+/**
+ * Condición de origen tolerante a documentos previos al backfill:
+ * si el documento no tiene `origin`, se deduce por la presencia de
+ * externalId (con externalId viene del proveedor; sin externalId, manual).
+ */
+function buildOriginFilter(origin: ProductOrigin): Record<string, any> {
+  return {
+    $or:
+      origin === "manual"
+        ? MANUAL_ORIGIN_FILTER
+        : SUPPLIER_ORIGIN_FILTER,
+  };
 }
 
 export interface PaginatedResult<T> {
@@ -25,6 +46,55 @@ export interface PaginatedResult<T> {
   page: number;
   limit: number;
   totalPages: number;
+}
+
+/** Filtros que se aplican al listado de productos de una categoría. */
+export interface CategoryProductFilters {
+  priceMin?: number;
+  priceMax?: number;
+  brands?: string[];
+}
+
+export interface CategoryPathQuery {
+  page?: number;
+  limit?: number;
+  filters?: CategoryProductFilters;
+}
+
+/**
+ * Construye el filtro de productos por categoría (slug exacto o conjunto de
+ * slugs) con los filtros opcionales de precio y marca.
+ */
+function buildCategoryProductsFilter(
+  categoryCondition: Record<string, any>,
+  filters: CategoryProductFilters = {}
+): Record<string, any> {
+  const filter: Record<string, any> = {
+    ...categoryCondition,
+    status: "active",
+  };
+
+  // Price range filter
+  if (filters.priceMin !== undefined || filters.priceMax !== undefined) {
+    filter.price = {};
+    if (filters.priceMin !== undefined) {
+      filter.price.$gte = filters.priceMin;
+    }
+    if (filters.priceMax !== undefined) {
+      filter.price.$lte = filters.priceMax;
+    }
+  }
+
+  // Brand filter (extract from name)
+  if (filters.brands && filters.brands.length > 0) {
+    // Create regex patterns for each brand
+    const brandPatterns = filters.brands.map((brand) =>
+      new RegExp(brand.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i")
+    );
+    filter.$or = brandPatterns.map((pattern) => ({ name: pattern }));
+  }
+
+  return filter;
 }
 
 export const productRepository = {
@@ -45,12 +115,27 @@ export const productRepository = {
     } else if (!params.allStatuses) {
       filter.status = "active";
     }
+
+    // La búsqueda y el filtro de origen pueden convivir: van en $and para
+    // que uno no pise el $or del otro.
+    const conditions: Record<string, any>[] = [];
+
     if (params.search && params.search.trim()) {
       const escaped = params.search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      filter.$or = [
-        { name: { $regex: escaped, $options: "i" } },
-        { description: { $regex: escaped, $options: "i" } },
-      ];
+      conditions.push({
+        $or: [
+          { name: { $regex: escaped, $options: "i" } },
+          { description: { $regex: escaped, $options: "i" } },
+        ],
+      });
+    }
+
+    if (params.origin && params.origin !== "all") {
+      conditions.push(buildOriginFilter(params.origin));
+    }
+
+    if (conditions.length > 0) {
+      filter.$and = conditions;
     }
 
     const [docs, total] = await Promise.all([
@@ -118,6 +203,10 @@ export const productRepository = {
 
     const result = await collection.insertOne({
       ...data,
+      // Los productos creados desde el admin son siempre manuales.
+      // El origen se escribe DESPUÉS del spread para que el cliente no pueda
+      // declararse como producto del proveedor.
+      origin: "manual" as ProductOrigin,
       price,
       costPrice: data.costPrice,
       profitMargin: margin,
@@ -254,6 +343,8 @@ export const productRepository = {
       const extractedFields = extractFields(data.name);
       const insertData = {
         ...data,
+        // Todo lo que entra por el scraper viene del proveedor.
+        origin: "supplier" as ProductOrigin,
         costPrice: data.price,
         profitMargin: 0,
         price: data.price,
@@ -281,6 +372,14 @@ export const productRepository = {
       lastSyncedAt: now,
       updatedAt: now,
     };
+
+    // Un documento que el scraper encuentra por {externalId, supplier} es un
+    // documento del proveedor: su origen se fija en "supplier" aunque viniera
+    // marcado como manual.
+    if ((existing as any).origin !== "supplier") {
+      updateOperations.origin = "supplier";
+      changes.push("origin");
+    }
 
     // Comparar cada campo
     // NOTE: "price" is NOT compared — it's computed from costPrice + profitMargin
@@ -391,6 +490,10 @@ export const productRepository = {
         supplier,
         externalId: { $nin: externalIds },
         status: "active",
+        // Solo se dan de baja los productos DEL PROVEEDOR. Los manuales nunca
+        // se tocan, y los documentos previos al backfill (sin origin) solo
+        // cuentan cuando tienen un externalId real (no null).
+        $or: SUPPLIER_ORIGIN_FILTER,
       },
       {
         $set: {
@@ -565,31 +668,7 @@ export const productRepository = {
     const db = await getDb();
     const collection = db.collection(COLLECTION_NAME);
 
-    // Build filter
-    const filter: Record<string, any> = {
-      categories: categorySlug,
-      status: "active",
-    };
-
-    // Price range filter
-    if (filters.priceMin !== undefined || filters.priceMax !== undefined) {
-      filter.price = {};
-      if (filters.priceMin !== undefined) {
-        filter.price.$gte = filters.priceMin;
-      }
-      if (filters.priceMax !== undefined) {
-        filter.price.$lte = filters.priceMax;
-      }
-    }
-
-    // Brand filter (extract from name)
-    if (filters.brands && filters.brands.length > 0) {
-      // Create regex patterns for each brand
-      const brandPatterns = filters.brands.map(brand => 
-        new RegExp(brand.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i')
-      );
-      filter.$or = brandPatterns.map(pattern => ({ name: pattern }));
-    }
+    const filter = buildCategoryProductsFilter({ categories: categorySlug }, filters);
 
     const skip = (page - 1) * limit;
 
@@ -613,14 +692,93 @@ export const productRepository = {
   },
 
   /**
-   * Obtiene precios mínimo y máximo de una categoría
+   * Resuelve los slugs de la categoría que posee `path` y de todos sus
+   * descendientes.
+   *
+   * El `path` materializado es siempre *catalog-scoped*: empieza por la raíz
+   * del catálogo ("capelletti/..." o "importados/..."), así que la resolución
+   * nunca puede cruzar de un catálogo al otro.
    */
-  async getPriceRangeByCategory(categorySlug: string): Promise<{ min: number; max: number }> {
+  async findCategorySlugsByPath(path: string): Promise<string[]> {
+    if (!path) return [];
+
+    const db = await getDb();
+    const collection = db.collection("categories");
+
+    const escapedPath = path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    // El prefijo termina en "/" (o en el fin del path) para no capturar
+    // hermanos con el mismo comienzo (ej: "hardware" vs "hardware-x").
+    const docs = await collection
+      .find({
+        path: { $regex: `^${escapedPath}(/|$)` },
+        deletedAt: null,
+      })
+      .project({ slug: 1 })
+      .toArray();
+
+    return docs
+      .map((doc) => (doc as { slug?: string }).slug)
+      .filter((slug): slug is string => Boolean(slug));
+  },
+
+  /**
+   * Lista los productos de una categoría y de todos sus descendientes.
+   *
+   * El subárbol se resuelve con el `path` materializado de la categoría, de
+   * modo que el listado nunca mezcla catálogos.
+   */
+  async findByCategoryPath(
+    path: string,
+    options: CategoryPathQuery = {}
+  ): Promise<PaginatedResult<Product>> {
+    const page = options.page && options.page > 0 ? options.page : 1;
+    const limit = options.limit && options.limit > 0 ? options.limit : 20;
+
+    const slugs = await this.findCategorySlugsByPath(path);
+    if (slugs.length === 0) {
+      return { items: [], total: 0, page, limit, totalPages: 0 };
+    }
+
+    const db = await getDb();
+    const collection = db.collection(COLLECTION_NAME);
+
+    const filter = buildCategoryProductsFilter(
+      { categories: { $in: slugs } },
+      options.filters ?? {}
+    );
+
+    const skip = (page - 1) * limit;
+
+    const [docs, total] = await Promise.all([
+      collection
+        .find(filter)
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limit)
+        .toArray(),
+      collection.countDocuments(filter),
+    ]);
+
+    return {
+      items: docs.map((doc) => productMapper.toDomain(doc as any)),
+      total,
+      page,
+      limit,
+      totalPages: Math.ceil(total / limit),
+    };
+  },
+
+  /**
+   * Obtiene precios mínimo y máximo de las categorías que casan con `match`
+   */
+  async getPriceRangeByCategoryMatch(
+    match: Record<string, any>
+  ): Promise<{ min: number; max: number }> {
     const db = await getDb();
     const collection = db.collection(COLLECTION_NAME);
 
     const result = await collection.aggregate([
-      { $match: { categories: categorySlug, status: "active" } },
+      { $match: { ...match, status: "active" } },
       {
         $group: {
           _id: null,
@@ -641,17 +799,44 @@ export const productRepository = {
   },
 
   /**
-   * Obtiene marcas disponibles en una categoría con conteo de productos
-   * Detecta marcas dinámicamente desde los nombres de productos
+   * Obtiene precios mínimo y máximo de un conjunto de categorías
    */
-  async getBrandsByCategory(categorySlug: string): Promise<{ brand: string; count: number }[]> {
+  async getPriceRangeByCategorySlugs(
+    categorySlugs: string[]
+  ): Promise<{ min: number; max: number }> {
+    return this.getPriceRangeByCategoryMatch({ categories: { $in: categorySlugs } });
+  },
+
+  /**
+   * Obtiene precios mínimo y máximo de una categoría (con sus descendientes)
+   */
+  async getPriceRangeByCategoryPath(
+    path: string
+  ): Promise<{ min: number; max: number }> {
+    const slugs = await this.findCategorySlugsByPath(path);
+    return this.getPriceRangeByCategorySlugs(slugs);
+  },
+
+  /**
+   * Obtiene precios mínimo y máximo de una categoría
+   */
+  async getPriceRangeByCategory(categorySlug: string): Promise<{ min: number; max: number }> {
+    return this.getPriceRangeByCategoryMatch({ categories: categorySlug });
+  },
+
+  /**
+   * Obtiene marcas disponibles en las categorías que casan con `match`
+   */
+  async getBrandsByCategoryMatch(
+    match: Record<string, any>
+  ): Promise<{ brand: string; count: number }[]> {
     const db = await getDb();
     const collection = db.collection(COLLECTION_NAME);
 
     const result = await collection
       .aggregate([
         {
-          $match: { categories: categorySlug, status: "active", brand: { $exists: true, $ne: null } },
+          $match: { ...match, status: "active", brand: { $exists: true, $ne: null } },
         },
         {
           $group: { _id: "$brand", count: { $sum: 1 } },
@@ -663,6 +848,33 @@ export const productRepository = {
       .toArray();
 
     return result as { brand: string; count: number }[];
+  },
+
+  /**
+   * Obtiene marcas disponibles en un conjunto de categorías con conteo de productos
+   */
+  async getBrandsByCategorySlugs(
+    categorySlugs: string[]
+  ): Promise<{ brand: string; count: number }[]> {
+    return this.getBrandsByCategoryMatch({ categories: { $in: categorySlugs } });
+  },
+
+  /**
+   * Obtiene marcas disponibles en una categoría (con sus descendientes)
+   */
+  async getBrandsByCategoryPath(
+    path: string
+  ): Promise<{ brand: string; count: number }[]> {
+    const slugs = await this.findCategorySlugsByPath(path);
+    return this.getBrandsByCategorySlugs(slugs);
+  },
+
+  /**
+   * Obtiene marcas disponibles en una categoría con conteo de productos
+   * Detecta marcas dinámicamente desde los nombres de productos
+   */
+  async getBrandsByCategory(categorySlug: string): Promise<{ brand: string; count: number }[]> {
+    return this.getBrandsByCategoryMatch({ categories: categorySlug });
   },
 
   /**
@@ -696,7 +908,8 @@ export const productRepository = {
 
   /**
    * Check if a product is manually created (not from scraper).
-   * Manual products DON'T have externalId or supplier.
+   * El origen explícito manda; para documentos previos al backfill se cae
+   * al criterio anterior: no tener externalId.
    */
   async isManualProduct(productId: string): Promise<boolean> {
     const db = await getDb();
@@ -704,10 +917,11 @@ export const productRepository = {
 
     const doc = await collection.findOne(
       { _id: new ObjectId(productId) },
-      { projection: { externalId: 1 } }
+      { projection: { externalId: 1, origin: 1 } }
     );
 
-    // If the product has no externalId, it's a manually created product
-    return !!doc && !doc.externalId;
+    if (!doc) return false;
+
+    return productMapper.resolveOrigin(doc as any) === "manual";
   },
 };

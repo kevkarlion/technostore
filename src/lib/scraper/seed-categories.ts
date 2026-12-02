@@ -19,7 +19,10 @@ async function seedCategories() {
     description: cat.parentId 
       ? `Productos de ${cat.name}` 
       : `Categoría de ${cat.name} - Productos de tecnología e informática`,
-    parentId: cat.parentId || undefined, // undefined for parent categories
+    // The parent is resolved by its supplier slug: the repository builds the
+    // tree (parentId, path, depth, source) for the categories it inserts and
+    // never overwrites the tree of the ones that already exist.
+    parentSlug: cat.parentId || undefined,
     supplierId: "jotakp",
     supplierCategoryId: cat.idsubrubro1,
   }));

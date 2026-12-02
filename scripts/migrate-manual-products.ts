@@ -10,22 +10,28 @@ import { MongoClient } from "mongodb";
  * imported counterpart, keeping the same number of categories so the product
  * keeps listing under both its leaf and its parent.
  *
- * Products that are already imported are left untouched, so the script is
+ * The storefront does not publish the imported catalog yet, so running this
+ * would take the manual products out of the category pages of the current
+ * catalog. Use `--rollback` to bring them back to the Capelletti leaves.
+ *
+ * Products that are already migrated are left untouched, so the script is
  * idempotent.
  *
  * Usage:
  *   DOTENV_CONFIG_PATH=.env.local npx tsx scripts/migrate-manual-products.ts
+ *   DOTENV_CONFIG_PATH=.env.local npx tsx scripts/migrate-manual-products.ts -- --rollback
  *   DOTENV_CONFIG_PATH=.env.local npx tsx scripts/migrate-manual-products.ts -- --dry-run
  */
 
 const DRY_RUN = process.argv.includes("--dry-run");
+const ROLLBACK = process.argv.includes("--rollback");
 const IMPORTADOS_ROOT = "importados";
 
 async function main() {
   console.log(
     `[Migrate] Starting manual products migration${
-      DRY_RUN ? " (DRY RUN — nothing is written)" : ""
-    }...\n`
+      ROLLBACK ? " (ROLLBACK — back to the Capelletti leaves)" : ""
+    }${DRY_RUN ? " (DRY RUN — nothing is written)" : ""}...\n`
   );
 
   const uri = process.env.MONGODB_URI;
@@ -68,14 +74,18 @@ async function main() {
       continue;
     }
 
-    // Already migrated?
-    if (current.every((slug) => importedSlugs.has(slug))) {
-      unchanged += 1;
-      continue;
-    }
-
     const next: string[] = [];
     for (const slug of current) {
+      if (ROLLBACK) {
+        // Back to the Capelletti leaf the product had before the migration.
+        next.push(
+          slug.startsWith(`${IMPORTADOS_ROOT}-`)
+            ? slug.slice(IMPORTADOS_ROOT.length + 1)
+            : slug
+        );
+        continue;
+      }
+
       const candidate = `${IMPORTADOS_ROOT}-${slug}`;
       if (importedSlugs.has(candidate)) {
         next.push(candidate);

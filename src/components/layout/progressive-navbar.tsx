@@ -1,17 +1,16 @@
 "use client";
 
-import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
 import { clsx } from "clsx";
 import { Search, ShoppingCart, Menu, X, ChevronDown, User, Heart } from "lucide-react";
-import { CartLink } from "@/components/ui/cart-link";
+import { CartLink } from "@/components/ui/carrito-link";
 import { FavoritesLink } from "@/components/ui/favorites-link";
 import { SearchBar } from "@/components/ui/search-bar";
-import { buildNavigationTree } from "@/components/ui/category-dropdown";
-import type { Category, CategoryTreeNode } from "@/domain/models/category";
+import { JOTAKP_CATEGORIES } from "@/components/ui/category-dropdown";
 import { useCartStore } from "@/store/cart-store";
 
 // ============================================================================
@@ -51,114 +50,10 @@ const logoVariants = {
 // TYPES
 // ============================================================================
 
-interface ProgressiveNavbarProps {
-  /** Categorías cargadas desde la base (raíces de catálogo + descendientes). */
-  categories?: Category[];
-}
-
-/**
- * Item del submenú de escritorio: si el nodo tiene hijos, abre un submenú
- * anidado al hacer hover.
- */
-function ProgressiveCategoryItem({ node }: { node: CategoryTreeNode }) {
-  const hasChildren = node.children.length > 0;
-
-  return (
-    <li className="relative group">
-      <Link
-        href={`/categorias/${node.slug}`}
-        className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-sm text-[var(--foreground-muted)] transition-all hover:bg-[var(--surface)] hover:text-[var(--accent)] hover:translate-x-1"
-      >
-        <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent)]/50" />
-        {node.name}
-      </Link>
-      {hasChildren && (
-        <ul className="pointer-events-none absolute left-full top-0 z-50 ml-1 min-w-[200px] max-h-[60vh] overflow-y-auto rounded-xl border border-[var(--border-subtle)] bg-[var(--background)] p-1 opacity-0 shadow-xl shadow-black/20 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100">
-          {node.children.map((child) => (
-            <ProgressiveCategoryItem key={child.id} node={child} />
-          ))}
-        </ul>
-      )}
-    </li>
-  );
-}
-
-/**
- * Item recursivo del drawer mobile.
- */
-function ProgressiveMobileItem({
-  node,
-  depth,
-  expandedCategories,
-  onToggle,
-  onNavigate,
-}: {
-  node: CategoryTreeNode;
-  depth: number;
-  expandedCategories: string[];
-  onToggle: (id: string) => void;
-  onNavigate: () => void;
-}) {
-  const hasChildren = node.children.length > 0;
-  const isExpanded = expandedCategories.includes(node.id);
-
-  if (!hasChildren) {
-    return (
-      <Link
-        href={`/categorias/${node.slug}`}
-        onClick={onNavigate}
-        className="flex items-center gap-2 py-2.5 text-sm text-[var(--foreground-muted)] transition-colors hover:text-[var(--accent)]"
-      >
-        <span className="h-1 w-1 rounded-full bg-[var(--accent)]" />
-        {node.name}
-      </Link>
-    );
-  }
-
-  return (
-    <div>
-      <button
-        type="button"
-        onClick={() => onToggle(node.id)}
-        className="flex w-full items-center justify-between py-2.5 text-sm text-[var(--foreground-muted)] transition-colors hover:text-[var(--accent)]"
-      >
-        <span className="flex items-center gap-2">
-          <span className="h-1 w-1 rounded-full bg-[var(--accent)]" />
-          {node.name}
-        </span>
-        <motion.div
-          animate={{ rotate: isExpanded ? 180 : 0 }}
-          transition={{ duration: 0.2 }}
-        >
-          <ChevronDown className="h-4 w-4 text-[var(--foreground-muted)]" />
-        </motion.div>
-      </button>
-      <AnimatePresence>
-        {isExpanded && (
-          <motion.div
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: "auto", opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            transition={{ duration: 0.2 }}
-            className="overflow-hidden"
-          >
-            <div className="pb-1" style={{ paddingLeft: depth * 12 }}>
-              {node.children.map((child) => (
-                <ProgressiveMobileItem
-                  key={child.id}
-                  node={child}
-                  depth={depth + 1}
-                  expandedCategories={expandedCategories}
-                  onToggle={onToggle}
-                  onNavigate={onNavigate}
-                />
-              ))}
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </div>
-  );
+interface MobileCategory {
+  name: string;
+  slug: string;
+  subcategories: { name: string; slug: string }[];
 }
 
 // ============================================================================
@@ -227,21 +122,13 @@ function MobileDrawer({
 }: {
   isOpen: boolean;
   onClose: () => void;
-  categories: CategoryTreeNode[];
+  categories: MobileCategory[];
 }) {
-  const [expandedCategories, setExpandedCategories] = useState<string[]>([]);
+  const [expandedCategory, setExpandedCategory] = useState<string | null>(null);
 
   const handleNavigate = () => {
     onClose();
-    setExpandedCategories([]);
-  };
-
-  const toggleCategory = (id: string) => {
-    setExpandedCategories((previous) =>
-      previous.includes(id)
-        ? previous.filter((current) => current !== id)
-        : [...previous, id]
-    );
+    setExpandedCategory(null);
   };
 
   return (
@@ -318,15 +205,19 @@ function MobileDrawer({
                 Categorías
               </div>
               {categories.map((category) => (
-                <div key={category.id} className="border-b border-[var(--border-subtle)]/50">
-                  {category.children.length > 0 ? (
+                <div key={category.slug} className="border-b border-[var(--border-subtle)]/50">
+                  {category.subcategories.length > 0 ? (
                     <button
-                      onClick={() => toggleCategory(category.id)}
+                      onClick={() =>
+                        setExpandedCategory(
+                          expandedCategory === category.slug ? null : category.slug
+                        )
+                      }
                       className="flex w-full items-center justify-between px-5 py-4 text-sm font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--surface)]"
                     >
                       <span>{category.name}</span>
                       <motion.div
-                        animate={{ rotate: expandedCategories.includes(category.id) ? 180 : 0 }}
+                        animate={{ rotate: expandedCategory === category.slug ? 180 : 0 }}
                         transition={{ duration: 0.2 }}
                       >
                         <ChevronDown className="h-4 w-4 text-[var(--foreground-muted)]" />
@@ -334,7 +225,7 @@ function MobileDrawer({
                     </button>
                   ) : (
                     <Link
-                      href={`/categorias/${category.slug}`}
+                      href={`/category/${category.slug}`}
                       onClick={handleNavigate}
                       className="flex items-center gap-3 px-5 py-4 text-sm font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--surface)]"
                     >
@@ -344,7 +235,7 @@ function MobileDrawer({
                   
                   {/* Subcategories */}
                   <AnimatePresence>
-                    {expandedCategories.includes(category.id) && category.children.length > 0 && (
+                    {expandedCategory === category.slug && (
                       <motion.div
                         initial={{ height: 0, opacity: 0 }}
                         animate={{ height: "auto", opacity: 1 }}
@@ -353,15 +244,16 @@ function MobileDrawer({
                         className="overflow-hidden bg-[var(--surface)]"
                       >
                         <div className="px-5 pb-3">
-                          {category.children.map((sub) => (
-                            <ProgressiveMobileItem
-                              key={sub.id}
-                              node={sub}
-                              depth={1}
-                              expandedCategories={expandedCategories}
-                              onToggle={toggleCategory}
-                              onNavigate={handleNavigate}
-                            />
+                          {category.subcategories.map((sub) => (
+                            <Link
+                              key={sub.slug}
+                              href={`/category/${sub.slug}`}
+                              onClick={handleNavigate}
+                              className="flex items-center gap-2 py-2.5 text-sm text-[var(--foreground-muted)] transition-colors hover:text-[var(--accent)]"
+                            >
+                              <span className="h-1 w-1 rounded-full bg-[var(--accent)]" />
+                              {sub.name}
+                            </Link>
                           ))}
                         </div>
                       </motion.div>
@@ -372,7 +264,8 @@ function MobileDrawer({
             </div>
 
             {/* CTA */}
-            <div className="border-t border-[var(--border-subtle)] p-5" />
+            <div className="border-t border-[var(--border-subtle)] p-5">
+              
           </motion.div>
         </div>
       )}
@@ -445,15 +338,10 @@ function CompactNavbar() {
 // NAVBAR PRINCIPAL (EXPANDED STATE)
 // ============================================================================
 
-function ExpandedNavbar({ categories = [] }: { categories?: Category[] }) {
+function ExpandedNavbar() {
   const pathname = usePathname();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
-
-  // El árbol de navegación sale de la base (raíces de catálogo + descendientes).
-  const navigationTree = useMemo(
-    () => buildNavigationTree(categories),
-    [categories]
-  );
+  const [expandedCategory, setExpandedCategory] = useState<string | null>(null);
 
   return (
     <>
@@ -532,8 +420,8 @@ function ExpandedNavbar({ categories = [] }: { categories?: Category[] }) {
           <div className="h-5 w-px bg-[var(--border-subtle)]" />
 
           {/* Categorías */}
-          {navigationTree.map((cat, idx) => (
-            <div key={cat.id} className="relative group">
+          {JOTAKP_CATEGORIES.map((cat, idx) => (
+            <div key={cat.slug} className="relative group">
               <button
                 type="button"
                 className="flex items-center gap-1 rounded-full px-3 py-1.5 text-sm font-medium text-[var(--foreground-muted)] transition-colors hover:bg-[var(--surface)] hover:text-[var(--accent)]"
@@ -543,9 +431,17 @@ function ExpandedNavbar({ categories = [] }: { categories?: Category[] }) {
               </button>
               
               {/* Dropdown */}
-              <ul className={`pointer-events-none absolute top-full z-50 mt-0 min-w-[200px] rounded-xl border border-[var(--border-subtle)] bg-[var(--background)] p-1 opacity-0 shadow-xl shadow-black/20 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 ${idx === navigationTree.length - 1 ? 'right-0' : 'left-0'}`}>
-                {cat.children.map((sub) => (
-                  <ProgressiveCategoryItem key={sub.id} node={sub} />
+              <ul className={`pointer-events-none absolute top-full z-50 mt-0 min-w-[200px] rounded-xl border border-[var(--border-subtle)] bg-[var(--background)] p-1 opacity-0 shadow-xl shadow-black/20 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 ${idx === JOTAKP_CATEGORIES.length - 1 ? 'right-0' : 'left-0'}`}>
+                {cat.subcategories.map((sub) => (
+                  <li key={sub.slug}>
+                    <Link
+                      href={`/category/${sub.slug}`}
+                      className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-sm text-[var(--foreground-muted)] transition-all hover:bg-[var(--surface)] hover:text-[var(--accent)] hover:translate-x-1"
+                    >
+                      <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent)]/50" />
+                      {sub.name}
+                    </Link>
+                  </li>
                 ))}
               </ul>
             </div>
@@ -557,7 +453,7 @@ function ExpandedNavbar({ categories = [] }: { categories?: Category[] }) {
       <MobileDrawer
         isOpen={isMobileMenuOpen}
         onClose={() => setIsMobileMenuOpen(false)}
-        categories={navigationTree}
+        categories={JOTAKP_CATEGORIES}
       />
     </>
   );
@@ -580,7 +476,7 @@ function ExpandedNavbar({ categories = [] }: { categories?: Category[] }) {
  * - Backdrop blur premium
  * - Performance optimizada con requestAnimationFrame
  */
-export function ProgressiveNavbar({ categories = [] }: ProgressiveNavbarProps) {
+export function ProgressiveNavbar() {
   const { scrollState, scrollY, direction } = useScrollTracking();
   const [showCompact, setShowCompact] = useState(false);
 
@@ -615,7 +511,7 @@ export function ProgressiveNavbar({ categories = [] }: ProgressiveNavbarProps) {
           showCompact && "pointer-events-none opacity-0 lg:pointer-events-auto lg:opacity-100"
         )}
       >
-        <ExpandedNavbar categories={categories} />
+        <ExpandedNavbar />
       </motion.header>
 
       {/* Navbar Compacto - solo visible cuando hace scroll */}

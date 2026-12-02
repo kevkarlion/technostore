@@ -9,16 +9,14 @@ import { clsx } from "clsx";
 import { SearchBar } from "@/components/ui/search-bar";
 import { CartLink } from "@/components/ui/cart-link";
 import { FavoritesLink } from "@/components/ui/favorites-link";
-import { buildNavigationTree } from "@/components/ui/category-dropdown";
-import type { Category } from "@/domain/models/category";
+import { JOTAKP_CATEGORIES } from "@/components/ui/category-dropdown";
 import { Cpu, Menu, Search } from "lucide-react";
 import { isCatalogMode } from "@/lib/catalog-mode";
 
 const SCROLL_THRESHOLD = 80;
 
-export function ScrollNavbar({ categories = [] }: { categories?: Category[] }) {
+export function ScrollNavbar() {
   const catalogMode = isCatalogMode();
-  const categoryTree = buildNavigationTree(categories);
   const [isVisible, setIsVisible] = useState(false);
   const lastScrollYRef = useRef(0);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
@@ -174,7 +172,7 @@ export function ScrollNavbar({ categories = [] }: { categories?: Category[] }) {
               <nav className="hidden pb-3 lg:flex flex-wrap content-center items-center gap-x-1.5 gap-y-1">
                 {/* Categories */}
                 <div className="flex flex-wrap content-center items-center gap-x-1 text-sm font-medium">
-                  {categoryTree.map((cat, idx) => (
+                  {JOTAKP_CATEGORIES.map((cat, idx) => (
                     <div key={cat.slug} className="relative group">
                       <button
                         type="button"
@@ -195,8 +193,8 @@ export function ScrollNavbar({ categories = [] }: { categories?: Category[] }) {
                         </svg>
                       </button>
                       {/* Submenu dropdown */}
-                      <ul className={`pointer-events-none absolute top-full z-50 mt-0 min-w-[200px] max-h-[60vh] overflow-y-auto rounded-lg border border-[var(--border-subtle)] bg-[var(--background)] p-1 opacity-0 shadow-lg transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 ${idx === categoryTree.length - 1 ? 'right-0' : 'left-0'}`}>
-                        {cat.children.map((sub) => (
+                      <ul className={`pointer-events-none absolute top-full z-50 mt-0 min-w-[200px] max-h-[60vh] overflow-y-auto rounded-lg border border-[var(--border-subtle)] bg-[var(--background)] p-1 opacity-0 shadow-lg transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 ${idx === JOTAKP_CATEGORIES.length - 1 ? 'right-0' : 'left-0'}`}>
+                        {cat.subcategories.map((sub) => (
                           <li key={sub.slug}>
                             <Link
                               href={`/categorias/${sub.slug}`}
@@ -296,9 +294,9 @@ export function ScrollNavbar({ categories = [] }: { categories?: Category[] }) {
                 <div className="px-5 py-3 text-xs font-bold uppercase tracking-wider text-[var(--foreground-muted)]">
                   Categorías
                 </div>
-                {categoryTree.map((category) => (
+                {JOTAKP_CATEGORIES.map((category) => (
                   <div key={category.slug} className="border-b border-[var(--border-subtle)]/50">
-                    {category.children.length > 0 ? (
+                    {category.subcategories.length > 0 ? (
                       <button
                         onClick={() => setExpandedCategory(expandedCategory === category.slug ? null : category.slug)}
                         className="flex w-full items-center justify-between px-5 py-4 text-sm font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--surface)]"
@@ -322,7 +320,7 @@ export function ScrollNavbar({ categories = [] }: { categories?: Category[] }) {
                       </Link>
                     )}
                     <AnimatePresence>
-                      {expandedCategory === category.slug && category.children.length > 0 && (
+                      {expandedCategory === category.slug && category.subcategories.length > 0 && (
                         <motion.div
                           initial={{ height: 0, opacity: 0 }}
                           animate={{ height: "auto", opacity: 1 }}
@@ -331,7 +329,7 @@ export function ScrollNavbar({ categories = [] }: { categories?: Category[] }) {
                           className="overflow-hidden bg-[var(--surface)]"
                         >
                           <div className="px-5 pb-3">
-                            {category.children.map((sub) => (
+                            {category.subcategories.map((sub) => (
                               <Link 
                                 key={sub.slug} 
                                 href={`/categorias/${sub.slug}`}

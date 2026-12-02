@@ -8,10 +8,7 @@ interface SiteHeaderServerProps {
 
 // This component fetches categories on the server and passes them to the client SiteHeader
 export async function SiteHeaderServer() {
-  // Fetch categories on the server only.
-  // La navegación del navbar sale de acá: findAll() excluye las categorías
-  // borradas (soft delete) y devuelve el árbol completo de los dos catálogos
-  // (Capelletti e Importados).
+  // Fetch categories on the server only
   const categories = await categoryRepository.findAll();
   
   return <SiteHeader categories={categories} />;

@@ -9,6 +9,7 @@ import CategoryDropdown from "./CategoryDropdown";
 import type { CategoryDropdownCategory } from "./CategoryDropdown";
 import {
   CATALOG_ROOT_SLUGS,
+  catalogForCategories,
   catalogForProductOrigin,
 } from "@/domain/catalog";
 import type { ProductOrigin } from "@/domain/models/product";
@@ -142,16 +143,25 @@ export default function ProductFormModal({
       setLoadingCategories(true);
       try {
         let origin: ProductOrigin = editProduct?.origin ?? "manual";
+        let currentCategories: string[] = editProduct?.categories ?? [];
+
         if (!editProduct?.origin && productId) {
           const productResponse = await fetch(`/api/products/${productId}`);
           if (productResponse.ok) {
             const product = await productResponse.json();
             origin = product.origin === "supplier" ? "supplier" : "manual";
+            currentCategories = product.categories ?? [];
           }
         }
 
-        const catalog = catalogForProductOrigin(origin);
-        const response = await fetch(`/api/categories?tree=1&source=${origin}`);
+        // The catalog of a product is the one its CURRENT categories belong
+        // to: a product loaded by hand can still sit in the supplier tree
+        // until the imported catalog is published on the storefront.
+        const catalog = catalogForCategories(currentCategories) ??
+          catalogForProductOrigin(origin);
+        const source = catalog === "importados" ? "manual" : "supplier";
+
+        const response = await fetch(`/api/categories?tree=1&source=${source}`);
         if (!response.ok) throw new Error("Error al cargar categorías");
         const data = await response.json();
         if (!cancelled) {
@@ -169,7 +179,7 @@ export default function ProductFormModal({
     return () => {
       cancelled = true;
     };
-  }, [open, editProduct?.origin, productId]);
+  }, [open, editProduct?.origin, editProduct?.categories, productId]);
 
   if (!open) return null;
 

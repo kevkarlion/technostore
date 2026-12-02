@@ -230,6 +230,54 @@ describe("categoryService", () => {
   });
 });
 
+describe("categoryRepository.restore", () => {
+  it("keeps the original path and depth of the restored node", async () => {
+    const nodeId = "6a689997c88b1396de8bcbe5";
+    const parentId = "6b1084cd67d4719fd97116a7";
+
+    // Un test anterior espia categoryRepository.restore: hay que usar el metodo
+    // real para comprobar el recalculo del path.
+    vi.mocked(categoryRepository.restore).mockRestore?.();
+
+    vi.spyOn(categoryRepository, "findById")
+      .mockResolvedValueOnce({
+        id: nodeId,
+        name: "Placas de Video",
+        slug: "placas-de-video",
+        path: "capelletti/hardware/placas-de-video",
+        depth: 3,
+        parentId,
+        source: "supplier",
+        position: 10,
+        isVisible: true,
+        deletedAt: new Date(),
+      } as any)
+      .mockResolvedValueOnce({
+        id: parentId,
+        name: "Hardware",
+        slug: "hardware",
+        path: "capelletti/hardware",
+        depth: 2,
+        parentId: "6b1084cd67d4719fd97116a8",
+        source: "supplier",
+        position: 7,
+        isVisible: true,
+        deletedAt: null,
+      } as any);
+    mocks.find.mockReturnValue({
+      sort: mocks.sort,
+      toArray: vi.fn().mockResolvedValue([]),
+    });
+
+    await categoryRepository.restore(nodeId);
+
+    const [, update] = mocks.updateOne.mock.calls[0];
+    expect(update.$set.path).toBe("capelletti/hardware/placas-de-video");
+    expect(update.$set.depth).toBe(3);
+    expect(update.$set.deletedAt).toBeNull();
+  });
+});
+
 describe("category route", () => {
   it("keeps the public list response backward compatible", async () => {
     vi.spyOn(categoryRepository, "findAll").mockResolvedValue([

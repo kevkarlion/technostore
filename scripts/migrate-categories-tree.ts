@@ -122,6 +122,9 @@ async function main() {
   // after its parent has been resolved, and the parents may live anywhere in
   // the collection.
   type Resolved = {
+    /** The _id of the category itself. */
+    id: ObjectId;
+    /** The _id of its parent. */
     parentId: ObjectId;
     path: string;
     depth: number;
@@ -132,21 +135,36 @@ async function main() {
   const capellettiRootId = rootIds.get("capelletti");
   if (capellettiRootId) {
     resolved.set("capelletti", {
+      id: capellettiRootId,
       parentId: null as unknown as ObjectId,
       path: "capelletti",
       depth: 1,
       source: "supplier",
     });
   }
-  resolved.set("importados", {
-    parentId: null as unknown as ObjectId,
-    path: "importados",
-    depth: 1,
-    source: "manual",
-  });
+  const importedRootId = rootIds.get("importados");
+  if (importedRootId) {
+    resolved.set("importados", {
+      id: importedRootId,
+      parentId: null as unknown as ObjectId,
+      path: "importados",
+      depth: 1,
+      source: "manual",
+    });
+  }
 
   const resolving = new Set<string>();
 
+  /**
+   * Resolves the tree of a category.
+   *
+   * The materialized `path` is the authoritative hierarchy: the parent's path
+   * is the node's path without its last segment. That makes the script able
+   * to REPAIR a broken `parentId` (the path survives it) and to be idempotent
+   * (re-running recomputes the same tree).
+   *
+   * Legacy documents without a path fall back to the old parent slug.
+   */
   function resolve(slug: string): Resolved | null {
     const cached = resolved.get(slug);
     if (cached) return cached;
@@ -156,17 +174,31 @@ async function main() {
     if (resolving.has(slug)) return null; // cycle guard
     resolving.add(slug);
 
-    const legacyParent = doc.parentId as string | null | undefined;
     let parent: Resolved | null = null;
 
-    if (legacyParent && bySlug.has(legacyParent)) {
-      parent = resolve(legacyParent);
-    } else if (legacyParent && ObjectId.isValid(legacyParent)) {
-      const parentDoc = docs.find((d) => String(d._id) === legacyParent);
-      parent = parentDoc ? resolve(parentDoc.slug) : null;
-    } else if (capellettiRootId) {
-      // A current root becomes a child of the Capelletti catalog.
-      parent = resolved.get("capelletti") ?? null;
+    const materializedPath = doc.path as string | undefined;
+    if (materializedPath && materializedPath.includes("/")) {
+      const parentPath = materializedPath.slice(
+        0,
+        materializedPath.lastIndexOf("/")
+      );
+      const parentDoc = docs.find((candidate) => candidate.path === parentPath);
+      if (parentDoc) parent = resolve(parentDoc.slug);
+    }
+
+    if (!parent) {
+      const legacyParent = doc.parentId as string | null | undefined;
+      if (legacyParent && typeof legacyParent === "string" && bySlug.has(legacyParent)) {
+        parent = resolve(legacyParent);
+      } else if (legacyParent && ObjectId.isValid(legacyParent)) {
+        const parentDoc = docs.find(
+          (candidate) => String(candidate._id) === String(legacyParent)
+        );
+        parent = parentDoc ? resolve(parentDoc.slug) : null;
+      } else if (capellettiRootId) {
+        // A current root becomes a child of the Capelletti catalog.
+        parent = resolved.get("capelletti") ?? null;
+      }
     }
 
     resolving.delete(slug);
@@ -174,7 +206,9 @@ async function main() {
 
     const rootSlug = parent.path.split("/")[0] ?? "capelletti";
     const result: Resolved = {
-      parentId: parent.parentId ?? (capellettiRootId as ObjectId),
+      id: doc._id as ObjectId,
+      // The parent id is the PARENT's own _id — not its own parent.
+      parentId: parent.id,
       path: `${parent.path}/${logicalSegment(slug, rootSlug)}`,
       depth: parent.depth + 1,
       source: parent.source,

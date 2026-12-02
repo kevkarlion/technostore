@@ -1,6 +1,6 @@
 import { ObjectId } from "mongodb";
 import { getDb } from "@/config/db";
-import { createNamespacedSlug } from "@/domain/catalog";
+import { createNamespacedSlug, CAPELLETTI_ROOT_SLUG } from "@/domain/catalog";
 import { generateProductSlug } from "@/domain/mappers/product-to-presentation";
 import type {
   Category,
@@ -488,6 +488,8 @@ export const categoryRepository = {
       supplierId: string;
       supplierCategoryId: number;
       defaultProfitMargin?: number;
+      /** Slug of the parent category in the supplier taxonomy. */
+      parentSlug?: string;
     }>
   ): Promise<{ inserted: number; updated: number }> {
     await ensureIndexes();
@@ -498,6 +500,11 @@ export const categoryRepository = {
     let updated = 0;
 
     for (const cat of categories) {
+      // The tree of a NEW category has to be built here: a document inserted
+      // without path/depth/source would be invisible to the path based
+      // storefront and to the catalog invariants.
+      const treeFields = await this.buildSupplierTreeFields(cat);
+
       const result = await collection.updateOne(
         { slug: cat.slug },
         {
@@ -509,6 +516,7 @@ export const categoryRepository = {
             updatedAt: new Date(),
           },
           $setOnInsert: {
+            ...treeFields,
             createdAt: new Date(),
           },
         },
@@ -520,5 +528,61 @@ export const categoryRepository = {
     }
 
     return { inserted, updated };
+  },
+
+  /**
+   * Builds the tree fields of a supplier category that does not exist yet.
+   *
+   * It resolves the parent by its supplier slug and falls back to the
+   * Capelletti root, so a new category always lands inside the tree.
+   */
+  async buildSupplierTreeFields(cat: {
+    slug: string;
+    parentSlug?: string;
+  }): Promise<Record<string, unknown>> {
+    const db = await getDb();
+    const collection = db.collection(COLLECTION_NAME);
+
+    let parentDoc: CategoryDocument | null = null;
+    if (cat.parentSlug) {
+      parentDoc = (await collection.findOne({
+        slug: cat.parentSlug,
+      })) as CategoryDocument | null;
+    }
+
+    if (!parentDoc) {
+      parentDoc = (await collection.findOne({
+        slug: CAPELLETTI_ROOT_SLUG,
+      })) as CategoryDocument | null;
+    }
+
+    if (!parentDoc) {
+      // No parent at all: the category becomes a root of its own.
+      return {
+        parentId: null,
+        path: cat.slug,
+        depth: 1,
+        source: "supplier",
+        position: 0,
+        isVisible: true,
+        deletedAt: null,
+      };
+    }
+
+    const parentPath = parentDoc.path ?? parentDoc.slug;
+    const rootSlug = parentPath.split("/")[0] ?? CAPELLETTI_ROOT_SLUG;
+    const segment = cat.slug.startsWith(`${rootSlug}-`)
+      ? cat.slug.slice(rootSlug.length + 1)
+      : cat.slug;
+
+    return {
+      parentId: parentDoc._id,
+      path: `${parentPath}/${segment}`,
+      depth: (parentDoc.depth ?? 1) + 1,
+      source: "supplier",
+      position: 0,
+      isVisible: true,
+      deletedAt: null,
+    };
   },
 };

@@ -1,51 +1,67 @@
+export type CategorySource = "supplier" | "manual";
+
 export interface Category {
   id: string;
   name: string;
   slug: string;
   description?: string;
-  parentId?: string;
+  /** Parent ObjectId serialized as a string. Legacy documents may contain a parent slug. */
+  parentId?: string | null;
+  /** Materialized path containing the category and its ancestors. */
+  path: string;
+  /** Root categories have depth 1. */
+  depth: number;
+  /** Inherited from the root catalog. */
+  source: CategorySource;
+  /** Order among siblings. */
+  position: number;
+  isVisible: boolean;
+  deletedAt?: Date | null;
+  productCount?: number;
   supplierId?: string;
   supplierCategoryId?: number;
-  defaultProfitMargin?: number; // Margen de ganancia default para productos de esta categoría (%)
+  defaultProfitMargin?: number;
   createdAt?: Date;
   updatedAt?: Date;
 }
 
-// Categoría en árbol - campos de fecha son opcionales para allow static fallback
-export interface CategoryTreeNode {
-  id: string;
-  name: string;
-  slug: string;
-  description?: string;
-  parentId?: string;
+export interface CategoryTreeNode extends Category {
   children: CategoryTreeNode[];
-  createdAt?: Date;
-  updatedAt?: Date;
 }
 
+/** Builds a multilevel category tree from ObjectId parents or legacy parent slugs. */
 export function buildCategoryTree(categories: Category[]): CategoryTreeNode[] {
   const categoryMap = new Map<string, CategoryTreeNode>();
-  
-  // First pass: create all nodes with empty children arrays
+  const slugMap = new Map<string, CategoryTreeNode>();
+
   categories.forEach((cat) => {
-    categoryMap.set(cat.id, { ...cat, children: [] });
+    const node: CategoryTreeNode = { ...cat, children: [] };
+    categoryMap.set(cat.id, node);
+    slugMap.set(cat.slug, node);
   });
-  
-  // Second pass: build tree relationships
-  const rootCategories: CategoryTreeNode[] = [];
-  
+
+  const roots: CategoryTreeNode[] = [];
+
   categories.forEach((cat) => {
     const node = categoryMap.get(cat.id)!;
-    
-    if (cat.parentId && categoryMap.has(cat.parentId)) {
-      const parent = categoryMap.get(cat.parentId)!;
+    const parent = cat.parentId
+      ? categoryMap.get(cat.parentId) ?? slugMap.get(cat.parentId)
+      : undefined;
+
+    if (parent && parent !== node) {
       parent.children.push(node);
-    } else if (!cat.parentId) {
-      rootCategories.push(node);
+    } else {
+      roots.push(node);
     }
   });
-  
-  return rootCategories;
+
+  const sortSiblings = (nodes: CategoryTreeNode[]) => {
+    nodes.sort((a, b) => a.position - b.position || a.name.localeCompare(b.name));
+    nodes.forEach((node) => sortSiblings(node.children));
+  };
+  sortSiblings(roots);
+
+  return roots;
 }
 
 export interface CategoryResponseDTO {
@@ -53,7 +69,16 @@ export interface CategoryResponseDTO {
   name: string;
   slug: string;
   description?: string;
-  parentId?: string;
+  parentId?: string | null;
+  path: string;
+  depth: number;
+  source: CategorySource;
+  defaultProfitMargin?: number;
+  position: number;
+  isVisible: boolean;
+  deletedAt?: string | null;
+  productCount?: number;
+  children?: CategoryResponseDTO[];
   createdAt: string;
   updatedAt: string;
 }

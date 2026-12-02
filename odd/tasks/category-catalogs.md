@@ -1,0 +1,116 @@
+# Category catalogs: two roots (Capelletti / Importados) with a multilevel tree
+
+Reorganize the category system into two root catalogs — **Capelletti** (products from the supplier scrape) and **Importados** (products loaded by hand) — with a multilevel tree, full admin management (create / edit / move / reorder / soft delete) and a schema prepared for differentiated catalogs (own pricing, margins and delivery times) without rewriting the database.
+
+Branch: `feat/category-catalogs` (stacked on `feat/product-origin`, which owns the product `origin` field this work depends on).
+
+## Specs
+
+- **S1** — Two root categories in the `categories` collection: `capelletti` (`source: "supplier"`) and `importados` (`source: "manual"`). The 15 current roots become children of `capelletti`.
+- **S2** — Category document gains: `parentId` (ObjectId FK), `path` (materialized path, e.g. `importados/hardware/placas-de-video`), `depth` (1 = root), `source` (`"supplier" | "manual"`), `position` (order among siblings), `isVisible`, `deletedAt` (soft delete).
+- **S3** — `slug` is globally unique (unique index), immutable once created (only `name` is renamed), and remains the public key used by URLs and by `products.categories`.
+- **S4** — Arbitrary depth (multilevel tree) via materialized `path`; descendants of a node resolve with one indexed prefix query, no recursive `$graphLookup`.
+- **S5** — Soft delete: setting `deletedAt` on a node cascades to its descendants; **products are never touched** — they stay visible without a category breadcrumb and can be reassigned. Restore clears `deletedAt` on the node and its descendants and recomputes `path`.
+- **S6** — Reordering: `position` per sibling group, bulk-updatable from the admin.
+- **S7** — Full category management from the admin: create, edit, move (reparent), reorder, soft delete, restore. Every write endpoint is admin-only (`requireAdmin`).
+- **S8** — The admin product form uses a cascading tree selector limited to the product's catalog (`origin: "manual"` → `importados`, `origin: "supplier"` → `capelletti`), and inherits `defaultProfitMargin` from the nearest ancestor that defines one.
+- **S9** — The `importados` tree uses namespaced slugs (`importados-<slug>`); the 38 manual products are re-pointed to the imported counterpart of each of their current categories, preserving their category cardinality.
+- **S10** — The scraper keeps working untouched: it writes `categories: [slug]`, slugs of the supplier taxonomy do not change, and `seed-categories.ts` / `upsertMany` stops overwriting `parentId`, `path`, `depth`, `source`, `position`, `isVisible` and `deletedAt`.
+- **S11** — Nothing in the current storefront breaks: the navigation stays hardcoded for now, category pages keep resolving by slug, and product listing by category keeps matching exact slugs.
+
+## Data decisions (locked with the user)
+
+1. **Own tree per catalog** — `capelletti/` and `importados/` are separate trees; no shared leaves.
+2. **Products keep referencing categories by immutable slug** — 0 scraped products migrated.
+3. **Soft delete cascades to children, products stay intact.**
+4. **Option A: namespaced slugs for the `importados` tree** (`importados-placas-de-video`) so slugs remain globally unique and `findBySlug` stays unambiguous. The visible `name` is unaffected.
+
+Consequence of 1 + 4: an admin-created category under `importados` gets slug `importados-<slugified-name>`; under `capelletti` it gets `capelletti-<slugified-name>`. The 141 existing supplier categories keep their current unprefixed slugs (URL stability). Uniqueness collisions get a `-2`, `-3` suffix.
+
+## Category document (target shape)
+
+```js
+{
+  _id: ObjectId,
+  name: "Placas de Video",
+  slug: "importados-placas-de-video",   // unique + immutable
+  parentId: ObjectId | null,
+  path: "importados/hardware/placas-de-video",
+  depth: 3,
+  source: "supplier" | "manual",        // inherited from the parent
+  supplierId: "jotakp" | null,
+  supplierCategoryId: number | null,
+  defaultProfitMargin: number | null,
+  position: 0,                          // order among siblings
+  isVisible: true,
+  deletedAt: Date | null,
+  createdAt: Date,
+  updatedAt: Date,
+}
+```
+
+Indexes: `{ slug: 1 }` unique · `{ parentId: 1, position: 1 }` · `{ path: 1 }` · `{ source: 1, deletedAt: 1 }`.
+
+## API contract
+
+Read (public, unchanged shape plus new fields):
+
+```
+GET /api/categories?source=&parentId=&includeDeleted=&tree=1
+-> { items: Category[] }        // tree=1 returns nested children[]
+```
+
+Category shape returned by the API:
+
+```ts
+{
+  id: string; name: string; slug: string; description?: string;
+  parentId?: string | null; path: string; depth: number;
+  source: "supplier" | "manual";
+  defaultProfitMargin?: number;
+  position: number; isVisible: boolean; deletedAt?: string | null;
+  productCount?: number; children?: Category[];
+}
+```
+
+Write (all admin-only, `requireAdmin(req)`):
+
+```
+POST   /api/categories              { name, parentId, slug?, description?, defaultProfitMargin?, isVisible? }
+PATCH  /api/categories/[id]         { name?, description?, defaultProfitMargin?, isVisible? }
+POST   /api/categories/[id]/move    { parentId }        // reparent, recomputes path of the subtree
+POST   /api/categories/reorder      { items: [{ id, position }] }
+DELETE /api/categories/[id]         { cascade?: boolean }// soft delete
+POST   /api/categories/[id]/restore
+GET    /api/categories/[id]/impact  -> { children, descendants, products }
+```
+
+Rules enforced by the service layer:
+
+- A category cannot be created without a `parentId` (the two roots are fixed and not creatable from the UI).
+- `source` is inherited from the parent; it is never chosen by the caller.
+- Moving a node under its own descendant is rejected (no cycles); the subtree `path`/`depth` are recomputed.
+- The `slug` is assigned on create (immutable afterwards) and must be unique.
+- Hard delete is not exposed; `restore` is the inverse of the soft delete.
+
+## Migration (scripts, run once against the `ecommerce` database)
+
+1. `scripts/migrate-categories-tree.ts` — creates the two roots, adds `parentId` (ObjectId), `path`, `depth`, `source`, `position`, `isVisible`, `deletedAt` to the 141 existing categories, re-parents the 15 roots under `capelletti`, creates the indexes. Idempotent, `--dry-run` supported.
+2. `scripts/seed-importados-categories.ts` — creates the 11 nodes needed by the manual products: root `importados` + parents `hardware`, `computadoras`, `telefonia`, `audio`, `gaming` + leaves `placas-de-video`, `notebooks`, `celulares`, `parlantes`, `consolas` (slugs prefixed `importados-`).
+3. `scripts/migrate-manual-products.ts` — re-points the 38 products with `origin: "manual"` to the imported counterpart of each category they carry today (e.g. `["placas-de-video","hardware"]` → `["importados-placas-de-video","importados-hardware"]`), preserving cardinality.
+
+## Tasks
+
+- **T1** — (S1, S2, S3) Category domain: model, DTO, catalog types, repository reads/writes with the new fields, indexes and the unique slug. Route: delegated writer. Commit: pendiente.
+- **T2** — (S5, S6, S7) Category service + endpoints: create/edit/move/reorder/soft delete/restore/impact, with the invariants and admin authorization. Route: delegated writer. Commit: pendiente.
+- **T3** — (S9, S10) Migration scripts + `seed-categories.ts` non-destructive fix. Route: parent. Commit: pendiente.
+- **T4** — (S8) Admin UI: real category tree with move/reorder/soft delete, cascading selector in the product form, margin inheritance from the nearest ancestor. Route: delegated writer. Commit: pendiente.
+- **T5** — (S10, S11) Compatibility verification: scraper dry run against the migrated data, storefront regression checks, full suite. Route: parent. Commit: pendiente.
+
+## Log
+
+- **L1** — "debemos trabajar en lo siguiente. tenemos los productos del scrapeo de la web capeleti. pero tambien tenemos productos que se cargan manualmente. necesito que veamos eso" (origin feature, `feat/product-origin`).
+- **L2** — Auditoría del estado actual: 141 categorías (15 raíces + 126 hijos, profundidad 2), `parentId` guarda el **slug** del padre y no el ObjectId, único índice `_id`, sin `position`/`deletedAt`/`source`; `AdminCategories.tsx` es mock total; la taxonomía está duplicada en 4 lugares (`config.ts`, DB, `JOTAKP_CATEGORIES`, `category-showcase`); `upsertMany` hace `$set: {...cat}` y pisaría un `parentId` nuevo.
+- **L3** — Decisiones del usuario: (1) árbol propio por catálogo, (2) productos por slug inmutable, (3) soft delete en cascada a hijos con productos intactos, (4) **Opción A** (slugs de Importados namespacados con prefijo `importados-`).
+- **L4** — La base cambió desde el backfill de `origin`: el documento huérfano fue reparado (ahora `externalId: "20029"`, `origin: "supplier"`, `active`) y los manuales son **38, todos activos, sin huérfano**. Quedan 2 colisiones de slug entre productos scrapeados (no bloquean esta feature).
+- **L5** — La rama `feat/category-catalogs` sale de `feat/product-origin` (apila): el catálogo del producto se deriva de `product.origin`.

@@ -47,12 +47,23 @@ export const productService = {
   async createProduct(dto: CreateProductDTO): Promise<Product> {
     let productData = { ...dto };
 
-    // Inherit profitMargin from category if not explicitly provided
+    // Inherit profitMargin from the nearest selected category ancestor that
+    // defines one. The parent chain mirrors the materialized path and avoids
+    // guessing namespaced slugs from logical path segments.
     if (dto.profitMargin === undefined && dto.costPrice !== undefined && dto.categories && dto.categories.length > 0) {
       try {
-        const category = await categoryRepository.findBySlug(dto.categories[0]);
-        if (category?.defaultProfitMargin != null) {
-          productData.profitMargin = category.defaultProfitMargin;
+        let category = await categoryRepository.findBySlug(dto.categories[0]);
+        const visited = new Set<string>();
+
+        while (category && !visited.has(category.id)) {
+          visited.add(category.id);
+          if (category.defaultProfitMargin != null) {
+            productData.profitMargin = category.defaultProfitMargin;
+            break;
+          }
+          category = category.parentId
+            ? await categoryRepository.findById(category.parentId)
+            : null;
         }
       } catch (err) {
         console.warn("[ProductService] Could not resolve category margin:", err);

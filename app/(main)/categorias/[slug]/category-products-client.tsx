@@ -9,11 +9,19 @@ import { ActiveFilters } from "@/components/category/active-filters";
 import { FilterButton } from "@/components/category/filter-button";
 import { SlidersHorizontal, LayoutGrid, List, ChevronDown, ChevronUp } from "lucide-react";
 import { clsx } from "clsx";
-import type { Category } from "@/types/domain";
+import type { Category } from "@/domain/models/category";
 import type { Product } from "@/types/domain";
+
+interface SubcategoryLink {
+  id: string;
+  name: string;
+  slug: string;
+}
 
 interface CategoryProductsClientProps {
   category: Category;
+  /** Subcategorías directas del nodo (se muestran arriba del listado). */
+  subcategories?: SubcategoryLink[];
   products: Product[];
   result: {
     total: number;
@@ -34,6 +42,7 @@ interface CategoryProductsClientProps {
 
 export function CategoryProductsClient({
   category,
+  subcategories = [],
   products,
   result,
   currentPage,
@@ -127,6 +136,25 @@ export function CategoryProductsClient({
           </p>
         )}
       </header>
+
+      {/* Subcategory grid */}
+      {subcategories.length > 0 && (
+        <section className="space-y-4">
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+            {subcategories.map((sub) => (
+              <Link
+                key={sub.id}
+                href={`/categorias/${sub.slug}`}
+                className="group flex flex-col items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--surface)] p-4 text-center transition hover:border-[var(--accent)] hover:bg-[var(--surface-hover)]"
+              >
+                <span className="text-sm font-medium text-[var(--foreground)] group-hover:text-[var(--accent)]">
+                  {sub.name}
+                </span>
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Active Filters */}
       <div className="lg:hidden">

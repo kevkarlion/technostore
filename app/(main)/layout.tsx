@@ -3,7 +3,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { MapPin, Mail } from "lucide-react";
 import { SiteHeaderServer } from "@/components/layout/site-header-server";
-import { ScrollNavbar } from "@/components/layout/scroll-navbar";
+import { ScrollNavbarServer } from "@/components/layout/scroll-navbar-server";
 import { WhatsAppButton } from "@/components/ui/whatsapp-button";
 import { ExchangeRateBar } from "@/components/exchange-rate-bar";
 import { AnnouncementBar } from "@/components/layout/announcement-bar";
@@ -54,7 +54,7 @@ export default function MainLayout({
     <>
       <AnnouncementBar />
       <SiteHeaderServer />
-      <ScrollNavbar />
+      <ScrollNavbarServer />
       <main className="pb-16">{children}</main>
       <WhatsAppButton />
       

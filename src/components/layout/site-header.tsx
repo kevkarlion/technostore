@@ -3,14 +3,14 @@
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { clsx } from "clsx";
 import { SearchBar } from "@/components/ui/search-bar";
 import { CartLink } from "@/components/ui/cart-link";
 import { FavoritesLink } from "@/components/ui/favorites-link";
-import { JOTAKP_CATEGORIES } from "@/components/ui/category-dropdown";
-import type { Category } from "@/domain/models/category";
+import { buildNavigationTree } from "@/components/ui/category-dropdown";
+import type { Category, CategoryTreeNode } from "@/domain/models/category";
 import { Cpu, Menu, Search } from "lucide-react";
 import { isCatalogMode } from "@/lib/catalog-mode";
 
@@ -18,80 +18,128 @@ interface SiteHeaderProps {
   categories?: Category[];
 }
 
-interface MobileCategory {
-  name: string;
-  slug: string;
-  subcategories: { name: string; slug: string }[];
-}
-
-function MobileCategoryItem({
-  category,
-  expandedCategory,
-  setExpandedCategory,
-  onNavigate,
-}: {
-  category: MobileCategory;
-  expandedCategory: string | null;
-  setExpandedCategory: (slug: string | null) => void;
-  onNavigate: () => void;
-}) {
-  const hasSubcategories = category.subcategories.length > 0;
-  const isExpanded = expandedCategory === category.slug;
+/**
+ * Item del submenú de escritorio. Si el nodo tiene hijos, abre un submenú
+ * anidado al hacer hover (el árbol de la base es multinivel).
+ */
+function DesktopCategoryItem({ node }: { node: CategoryTreeNode }) {
+  const hasChildren = node.children.length > 0;
 
   return (
-    <div className="border-b border-[var(--border-subtle)]">
-      <div className="flex items-center justify-between">
-        {hasSubcategories ? (
-          <button
-            onClick={() => setExpandedCategory(isExpanded ? null : category.slug)}
-            className={clsx(
-              "flex flex-1 items-center justify-between px-4 py-3 text-sm font-medium",
-              "text-[var(--foreground)] transition-colors",
-              "hover:bg-[var(--surface)]"
-            )}
-          >
-            {category.name}
-            <svg
-              className={clsx("h-4 w-4 transition-transform", isExpanded && "rotate-180")}
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-            >
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-            </svg>
-          </button>
-        ) : (
-          <Link
-            href={`/categorias/${category.slug}`}
-            onClick={onNavigate}
-            className={clsx(
-              "flex flex-1 px-4 py-3 text-sm font-medium",
-              "text-[var(--foreground)] transition-colors",
-              "hover:bg-[var(--surface)]"
-            )}
-          >
-            {category.name}
-          </Link>
+    <li className="relative group">
+      <Link
+        href={`/categorias/${node.slug}`}
+        className={clsx(
+          "flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-sm",
+          "text-[var(--foreground-muted)] transition-all",
+          "hover:bg-[var(--surface)] hover:text-[var(--accent)] hover:translate-x-1"
         )}
-      </div>
-      {hasSubcategories && isExpanded && (
-        <div className="bg-[var(--surface)] px-4 pb-3">
-          {category.subcategories.map((sub) => (
-            <Link
-              key={sub.slug}
-              href={`/categorias/${sub.slug}`}
-              onClick={onNavigate}
-              className={clsx(
-                "block py-2 text-sm",
-                "text-[var(--foreground-muted)] transition-colors",
-                "hover:text-[var(--accent)]"
-              )}
-            >
-              {sub.name}
-            </Link>
+      >
+        <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent)]/50" />
+        {node.name}
+      </Link>
+      {hasChildren && (
+        <ul className="pointer-events-none absolute left-full top-0 z-50 ml-1 min-w-[200px] max-h-[60vh] overflow-y-auto rounded-lg border border-[var(--border-subtle)] bg-[var(--background)] p-1 opacity-0 shadow-lg transition-opacity group-hover:pointer-events-auto group-hover:opacity-100">
+          {node.children.map((child) => (
+            <DesktopCategoryItem key={child.id} node={child} />
           ))}
-        </div>
+        </ul>
       )}
+    </li>
+  );
+}
+
+/**
+ * Item recursivo del drawer mobile: los nodos con hijos se despliegan y los
+ * hojas son links a la página de la categoría.
+ */
+function MobileCategoryItem({
+  node,
+  depth,
+  expandedCategories,
+  onToggle,
+  onNavigate,
+}: {
+  node: CategoryTreeNode;
+  depth: number;
+  expandedCategories: string[];
+  onToggle: (id: string) => void;
+  onNavigate: () => void;
+}) {
+  const hasChildren = node.children.length > 0;
+  const isExpanded = expandedCategories.includes(node.id);
+
+  if (!hasChildren) {
+    return (
+      <Link
+        href={`/categorias/${node.slug}`}
+        onClick={onNavigate}
+        className={clsx(
+          "flex items-center gap-2 py-2.5 text-sm",
+          "text-[var(--foreground-muted)] transition-colors",
+          "hover:text-[var(--accent)]"
+        )}
+      >
+        <span className="h-1 w-1 rounded-full bg-[var(--accent)]" />
+        {node.name}
+      </Link>
+    );
+  }
+
+  return (
+    <div>
+      <button
+        type="button"
+        onClick={() => onToggle(node.id)}
+        className={clsx(
+          "flex w-full items-center justify-between py-2.5 text-sm",
+          "text-[var(--foreground-muted)] transition-colors",
+          "hover:text-[var(--accent)]"
+        )}
+      >
+        <span className="flex items-center gap-2">
+          <span className="h-1 w-1 rounded-full bg-[var(--accent)]" />
+          {node.name}
+        </span>
+        <motion.svg
+          className="h-4 w-4 shrink-0 text-[var(--foreground-muted)]"
+          animate={{ rotate: isExpanded ? 180 : 0 }}
+          fill="none"
+          stroke="currentColor"
+          viewBox="0 0 24 24"
+        >
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeWidth={2}
+            d="M19 9l-7 7-7-7"
+          />
+        </motion.svg>
+      </button>
+      <AnimatePresence>
+        {isExpanded && (
+          <motion.div
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: "auto", opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.2 }}
+            className="overflow-hidden"
+          >
+            <div className="pb-1" style={{ paddingLeft: depth * 12 }}>
+              {node.children.map((child) => (
+                <MobileCategoryItem
+                  key={child.id}
+                  node={child}
+                  depth={depth + 1}
+                  expandedCategories={expandedCategories}
+                  onToggle={onToggle}
+                  onNavigate={onNavigate}
+                />
+              ))}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
@@ -101,8 +149,15 @@ export function SiteHeader({ categories = [] }: SiteHeaderProps) {
   const catalogMode = isCatalogMode();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isMobileSearchOpen, setIsMobileSearchOpen] = useState(false);
-  const [expandedCategory, setExpandedCategory] = useState<string | null>(null);
+  const [expandedCategories, setExpandedCategories] = useState<string[]>([]);
   const [scrollY, setScrollY] = useState(0);
+
+  // El árbol de navegación sale de la base: las dos raíces de catálogo
+  // (Capelletti e Importados) son las entradas de primer nivel.
+  const navigationTree = useMemo(
+    () => buildNavigationTree(categories),
+    [categories]
+  );
 
   // Scroll handler for blur/shadow effects
   useEffect(() => {
@@ -142,7 +197,15 @@ export function SiteHeader({ categories = [] }: SiteHeaderProps) {
 
   const handleNavigate = () => {
     setIsMobileMenuOpen(false);
-    setExpandedCategory(null);
+    setExpandedCategories([]);
+  };
+
+  const toggleCategory = (id: string) => {
+    setExpandedCategories((previous) =>
+      previous.includes(id)
+        ? previous.filter((current) => current !== id)
+        : [...previous, id]
+    );
   };
 
   return (
@@ -273,8 +336,8 @@ export function SiteHeader({ categories = [] }: SiteHeaderProps) {
         <nav className="hidden pb-3 lg:flex flex-wrap content-center items-center gap-x-1.5 gap-y-1">
           {/* Categories - langsung tanpa Home */}
           <div className="flex flex-wrap content-center items-center gap-x-1 text-sm font-medium">
-            {JOTAKP_CATEGORIES.map((cat, idx) => (
-              <div key={cat.slug} className="relative group">
+            {navigationTree.map((cat, idx) => (
+              <div key={cat.id} className="relative group">
                 <button
                   type="button"
                   className={clsx(
@@ -294,21 +357,9 @@ export function SiteHeader({ categories = [] }: SiteHeaderProps) {
                   </svg>
                 </button>
                 {/* Submenu dropdown */}
-                <ul className={`pointer-events-none absolute top-full z-50 mt-0 min-w-[200px] max-h-[60vh] overflow-y-auto rounded-lg border border-[var(--border-subtle)] bg-[var(--background)] p-1 opacity-0 shadow-lg transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 ${idx === JOTAKP_CATEGORIES.length - 1 ? 'right-0' : 'left-0'}`}>
-                  {cat.subcategories.map((sub) => (
-                    <li key={sub.slug}>
-                      <Link
-                        href={`/categorias/${sub.slug}`}
-                        className={clsx(
-                          "flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-sm",
-                          "text-[var(--foreground-muted)] transition-all",
-                          "hover:bg-[var(--surface)] hover:text-[var(--accent)] hover:translate-x-1"
-                        )}
-                      >
-                        <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent)]/50"></span>
-                        {sub.name}
-                      </Link>
-                    </li>
+                <ul className={`pointer-events-none absolute top-full z-50 mt-0 min-w-[200px] rounded-lg border border-[var(--border-subtle)] bg-[var(--background)] p-1 opacity-0 shadow-lg transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 ${idx === navigationTree.length - 1 ? 'right-0' : 'left-0'}`}>
+                  {cat.children.map((sub) => (
+                    <DesktopCategoryItem key={sub.id} node={sub} />
                   ))}
                 </ul>
               </div>
@@ -400,11 +451,11 @@ export function SiteHeader({ categories = [] }: SiteHeaderProps) {
                 <div className="px-5 py-3 text-xs font-bold uppercase tracking-wider text-[var(--foreground-muted)]">
                   Categorías
                 </div>
-                {JOTAKP_CATEGORIES.map((category, index) => (
-                  <div key={category.slug} className="border-b border-[var(--border-subtle)]/50">
-                    {category.subcategories.length > 0 ? (
+                {navigationTree.map((category) => (
+                  <div key={category.id} className="border-b border-[var(--border-subtle)]/50">
+                    {category.children.length > 0 ? (
                       <button
-                        onClick={() => setExpandedCategory(expandedCategory === category.slug ? null : category.slug)}
+                        onClick={() => toggleCategory(category.id)}
                         className="flex w-full items-center justify-between px-5 py-4 text-sm font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--surface)]"
                       >
                         <span className="flex items-center gap-3">
@@ -412,7 +463,7 @@ export function SiteHeader({ categories = [] }: SiteHeaderProps) {
                         </span>
                         <motion.svg
                           className="h-4 w-4 text-[var(--foreground-muted)]"
-                          animate={{ rotate: expandedCategory === category.slug ? 180 : 0 }}
+                          animate={{ rotate: expandedCategories.includes(category.id) ? 180 : 0 }}
                           fill="none"
                           stroke="currentColor"
                           viewBox="0 0 24 24"
@@ -427,7 +478,7 @@ export function SiteHeader({ categories = [] }: SiteHeaderProps) {
                     )}
                     {/* Subcategories - Animated expand */}
                     <AnimatePresence>
-                      {expandedCategory === category.slug && category.subcategories.length > 0 && (
+                      {expandedCategories.includes(category.id) && category.children.length > 0 && (
                         <motion.div
                           initial={{ height: 0, opacity: 0 }}
                           animate={{ height: "auto", opacity: 1 }}
@@ -436,16 +487,15 @@ export function SiteHeader({ categories = [] }: SiteHeaderProps) {
                           className="overflow-hidden bg-[var(--surface)]"
                         >
                           <div className="px-5 pb-3">
-                            {category.subcategories.map((sub) => (
-                              <Link 
-                                key={sub.slug} 
-                                href={`/categorias/${sub.slug}`}
-                                onClick={handleNavigate}
-                                className="flex items-center gap-2 py-2.5 text-sm text-[var(--foreground-muted)] transition-colors hover:text-[var(--accent)]"
-                              >
-                                <span className="h-1 w-1 rounded-full bg-[var(--accent)]"></span>
-                                {sub.name}
-                              </Link>
+                            {category.children.map((sub) => (
+                              <MobileCategoryItem
+                                key={sub.id}
+                                node={sub}
+                                depth={1}
+                                expandedCategories={expandedCategories}
+                                onToggle={toggleCategory}
+                                onNavigate={handleNavigate}
+                              />
                             ))}
                           </div>
                         </motion.div>

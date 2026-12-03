@@ -60,7 +60,18 @@ export interface ProductResponseDTO {
   id: string;
   name: string;
   description?: string;
+  /** Precio de venta en USD (siempre) */
   price: number;
+  /** Precio de venta en ARS, con la cotizacion del catalogo del producto */
+  priceARS?: number;
+  /** Valor de la cotizacion que se aplico */
+  rateApplied?: number | null;
+  /** Casa de la cotizacion aplicada: oficial (Capelletti) o cripto (Importados) */
+  rateHouse?: "oficial" | "cripto" | null;
+  /** Frescura de la cotizacion aplicada */
+  rateFreshness?: "actualizado" | "desactualizado" | "sin-dato";
+  /** Que cotizacion falta cuando no se pudo convertir (ej. sin cripto) */
+  rateMissing?: string | null;
   costPrice: number;
   profitMargin: number;
   currency: string;

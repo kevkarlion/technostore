@@ -22,6 +22,7 @@ vi.mock("@/lib/exchange-rate-server", () => ({
 }));
 
 import { toPresentationProduct } from "@/domain/mappers/product-to-presentation";
+import { productMapper } from "@/domain/mappers/product.mapper";
 import { enrichItemsWithCostPrice } from "@/lib/enrich-cost-price";
 import type { Product } from "@/domain/models/product";
 
@@ -157,4 +158,36 @@ describe("enrichItemsWithCostPrice — tasa por producto", () => {
     expect(items[0].costPriceArs).toBe(Math.round(1000 * 1742.95 * 100) / 100);
     expect(items[1].costPriceArs).toBe(Math.round(1000 * 1645 * 100) / 100);
   });
+
+describe("productMapper.toResponse — precio en pesos", () => {
+  it("un producto manual lleva el precio final en pesos con la cripto", () => {
+    const response = productMapper.toResponse(makeProduct({ origin: "manual", price: 100 }), rates);
+
+    expect(response.price).toBe(100); // el precio del producto es USD
+    expect(response.currency).toBe("USD");
+    expect(response.priceARS).toBe(100 * 1742.95);
+    expect(response.rateHouse).toBe("cripto");
+    expect(response.rateFreshness).toBe("actualizado");
+    expect(response.rateMissing).toBeNull();
+  });
+
+  it("un producto scrapeado lleva el precio final en pesos con la oficial", () => {
+    const response = productMapper.toResponse(makeProduct({ origin: "supplier", price: 100 }), rates);
+
+    expect(response.priceARS).toBe(100 * 1645);
+    expect(response.rateHouse).toBe("oficial");
+  });
+
+  it("sin cotizacion cripto, un producto manual no muestra precio en pesos", () => {
+    const response = productMapper.toResponse(makeProduct({ origin: "manual", price: 100 }), {
+      ...rates,
+      cripto: null,
+    });
+
+    expect(response.priceARS).toBeUndefined();
+    expect(response.rateApplied).toBeNull();
+    expect(response.rateMissing).toBe("Dólar cripto");
+  });
+});
+
 });

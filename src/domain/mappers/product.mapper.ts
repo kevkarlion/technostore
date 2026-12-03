@@ -1,6 +1,7 @@
 import type { WithId } from "mongodb";
 import type { Product, ProductOrigin } from "../models/product";
 import { resolveOrigin } from "../product-origin";
+import { productRate, type RateBundle } from "../rates";
 import type { ProductImage } from "@/types/domain";
 import type { ProductResponseDTO } from "../dto/product.dto";
 
@@ -97,12 +98,18 @@ export const productMapper = {
     };
   },
 
-  toResponse(product: Product, exchangeRate?: number): ProductResponseDTO {
-    // Price is ALWAYS the stored product.price (computed at write time)
-    let priceInArs = product.price;
-    if (exchangeRate && exchangeRate > 0 && product.price < 10000) {
-      priceInArs = Math.round(product.price * exchangeRate * 100) / 100;
-    }
+  toResponse(
+    product: Product,
+    rates?: RateBundle | null
+  ): ProductResponseDTO {
+    // El precio del producto es SIEMPRE el almacenado (USD, calculado al
+    // guardar). La equivalencia en pesos se agrega aparte, con la cotizacion
+    // del catalogo del producto: manual -> cripto, supplier -> oficial.
+    const applied = productRate(product.origin, rates);
+    const priceARS =
+      applied.value && applied.value > 0 && product.price > 0
+        ? Math.round(product.price * applied.value * 100) / 100
+        : undefined;
 
     const SUPPLIER_BASE = "https://jotakp.dyndns.org";
     const resolveUrls = (urls?: string[]): string[] =>
@@ -114,8 +121,18 @@ export const productMapper = {
       id: product.id,
       name: product.name,
       description: product.description,
-      price: priceInArs,
-      currency: exchangeRate && exchangeRate > 0 ? "ARS" : product.currency,
+      price: product.price,
+      currency: product.currency,
+      priceARS,
+      rateApplied: applied.value,
+      rateHouse: applied.casa,
+      rateFreshness: applied.frescura,
+      rateMissing:
+        applied.value === null
+          ? product.origin === "manual"
+            ? "Dólar cripto"
+            : "Dólar oficial"
+          : null,
       stock: product.stock,
       inStock: product.inStock,
       status: product.status,

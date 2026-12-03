@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { categoryRepository } from "@/api/repository/category.repository";
 import { productRepository } from "@/api/repository/product.repository";
 import { toPresentationProduct } from "@/domain/mappers/product-to-presentation";
-import { getExchangeRateServer } from "@/lib/exchange-rate-server";
+import { getExchangeRatesServer } from "@/lib/exchange-rate-server";
 import type { CategorySlug } from "@/types/domain";
 import { PremiumProductCardV2 } from "@/components/product-card/premium-product-card-v2";
 import { CategoryProductsClient } from "./category-products-client";
@@ -105,10 +105,10 @@ export default async function CategoryPage({ params, searchParams }: CategoryPag
   const [priceRange, availableBrands, exchangeRateData] = await Promise.all([
     productRepository.getPriceRangeByCategory(category.slug),
     productRepository.getBrandsByCategory(category.slug),
-    getExchangeRateServer(),
+    getExchangeRatesServer(),
   ]);
   
-  const exchangeRate = exchangeRateData?.venta ?? null;
+  
 
   // If no filters, use regular pagination, otherwise use filtered query
   let result;
@@ -128,7 +128,7 @@ export default async function CategoryPage({ params, searchParams }: CategoryPag
   }
   
   // Convert database products to presentation format for UI components
-  const products = result.items.map(p => toPresentationProduct(p, exchangeRate ?? undefined));
+  const products = result.items.map(p => toPresentationProduct(p, exchangeRateData));
 
   return (
     <CategoryProductsClient

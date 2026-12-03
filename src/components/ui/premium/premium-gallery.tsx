@@ -11,7 +11,7 @@ import { GlassContainer } from "@/components/ui/premium/glass-container";
 import { AnimatedBadge } from "@/components/ui/premium/animated-badge";
 import { useMotionPreferences } from "@/lib/motion-config";
 import { AddToCartButton } from "../../../../app/(main)/productos/[slug]/add-to-cart-button";
-import { getExchangeRate, formatARS } from "@/lib/exchange-rate";
+import { getExchangeRates, formatARS } from "@/lib/exchange-rate";
 import { isCatalogMode } from "@/lib/catalog-mode";
 
 interface PremiumGalleryProps {
@@ -72,8 +72,13 @@ export function PremiumGallery({ product }: PremiumGalleryProps) {
   const catalogMode = isCatalogMode();
 
   useEffect(() => {
-    getExchangeRate().then((data) => setRate(data?.venta ?? null));
-  }, []);
+    // La tasa depende del catálogo del producto: manual -> cripto,
+    // supplier -> oficial. Sin cripto, el precio queda en USD.
+    getExchangeRates().then((data) => {
+      const quote = product.origin === "manual" ? data?.cripto : data?.oficial;
+      setRate(quote?.venta ?? null);
+    });
+  }, [product.origin]);
 
   // Swipe gesture state
   const touchStartX = useRef<number>(0);

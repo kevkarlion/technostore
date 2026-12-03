@@ -1,6 +1,6 @@
 import { productRepository } from "@/api/repository/product.repository";
 import { toPresentationProduct } from "@/domain/mappers/product-to-presentation";
-import { getExchangeRateServer } from "@/lib/exchange-rate-server";
+import { getExchangeRatesServer } from "@/lib/exchange-rate-server";
 import { ArmaTuPcClient } from "./arma-tu-pc-client";
 import type { Product } from "@/types/domain";
 
@@ -37,8 +37,8 @@ const PRODUCTS_LIMIT = 200;
 
 export default async function ArmaTuPcPage() {
   // Fetch exchange rate first, then categories in parallel
-  const exchangeRateData = await getExchangeRateServer();
-  const exchangeRate = exchangeRateData?.venta ?? undefined;
+  const exchangeRateData = await getExchangeRatesServer();
+  
 
   const results = await Promise.all(
     CATEGORIES.map((cat) =>
@@ -47,7 +47,7 @@ export default async function ArmaTuPcPage() {
         .then((products) => ({
           ...cat,
           products: products.map((p) =>
-            toPresentationProduct(p, exchangeRate)
+            toPresentationProduct(p, exchangeRateData)
           ),
         }))
     )

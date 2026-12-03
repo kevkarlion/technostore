@@ -60,6 +60,11 @@ export function buildCandidatePipeline(
       imageUrls: 1,
       cloudinaryUrls: 1,
       slug: 1,
+      // El origen y el externalId definen el catalogo del producto y la
+      // cotizacion que se le aplica: sin proyectarlos, el mapper resolveria
+      // todos los resultados como "manual".
+      origin: 1,
+      externalId: 1,
       createdAt: 1,
       updatedAt: 1,
       mongoTextScore: 1,

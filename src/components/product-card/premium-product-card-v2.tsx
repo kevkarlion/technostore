@@ -13,7 +13,7 @@ import type { Product } from "@/types/domain";
 import { useCartStore } from "@/features/cart/store/cart-store";
 import { useFavoritesStore } from "@/features/favorites/store/favorites-store";
 import { toast } from "sonner";
-import { getExchangeRate, usdToArs, formatARS } from "@/lib/exchange-rate";
+import { getExchangeRates, usdToArs, formatARS } from "@/lib/exchange-rate";
 import { isCatalogMode } from "@/lib/catalog-mode";
 
 // ============================================================================
@@ -253,18 +253,30 @@ function WishlistButton({ isFavorite, onToggle }: WishlistButtonProps) {
 // ============================================================================
 
 interface ProductCardPriceProps {
+  /** Catálogo del producto: define la cotización que se le aplica */
+  origin?: "manual" | "supplier";
   price: number;
   originalPrice?: number;
   alreadyInArs?: boolean;
 }
 
-function ProductCardPrice({ price, originalPrice, alreadyInArs }: ProductCardPriceProps) {
+function ProductCardPrice({
+  price,
+  originalPrice,
+  alreadyInArs,
+  origin,
+}: ProductCardPriceProps) {
   const [rate, setRate] = useState<number | null>(null);
 
   useEffect(() => {
     if (alreadyInArs) return; // no necesita tasa, ya está en ARS
-    getExchangeRate().then((data) => setRate(data?.venta ?? null));
-  }, [alreadyInArs]);
+    // La tasa depende del catálogo del producto: manual -> cripto,
+    // supplier -> oficial. Sin cripto, el precio queda en USD.
+    getExchangeRates().then((data) => {
+      const quote = origin === "manual" ? data?.cripto : data?.oficial;
+      setRate(quote?.venta ?? null);
+    });
+  }, [alreadyInArs, origin]);
 
   // Si ya está en ARS (priceARS del servidor), usarlo directo.
   // Si no, convertir USD → ARS con la tasa client-side.
@@ -528,6 +540,7 @@ const cartProduct = {
                 price={product.priceARS ?? product.price}
                 originalPrice={product.originalPrice}
                 alreadyInArs={!!product.priceARS}
+                origin={product.origin}
               />
             </div>
           )}

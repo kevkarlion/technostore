@@ -5,7 +5,7 @@ import { notFound } from "next/navigation";
 export const dynamic = "force-dynamic";
 import { productRepository } from "@/api/repository/product.repository";
 import { toPresentationProduct, generateProductSlug } from "@/domain/mappers/product-to-presentation";
-import { getExchangeRateServer } from "@/lib/exchange-rate-server";
+import { getExchangeRatesServer } from "@/lib/exchange-rate-server";
 import { PremiumGallery } from "@/components/ui/premium/premium-gallery";
 import { PageTransition } from "@/components/ui/premium/page-transition";
 
@@ -31,10 +31,10 @@ export async function generateMetadata({
   }
 
   // Get exchange rate to calculate ARS price (use venta for selling price)
-  const exchangeRateData = await getExchangeRateServer();
-  const exchangeRate = exchangeRateData?.venta ?? null;
+  const exchangeRateData = await getExchangeRatesServer();
   
-  const presentationProduct = toPresentationProduct(product, exchangeRate ?? undefined);
+  
+  const presentationProduct = toPresentationProduct(product, exchangeRateData);
 
   return {
     title: presentationProduct.name,
@@ -49,10 +49,10 @@ export default async function ProductPage({ params }: ProductPageProps) {
   if (!product) return notFound();
 
   // Get exchange rate to calculate ARS price (use venta for selling price)
-  const exchangeRateData = await getExchangeRateServer();
-  const exchangeRate = exchangeRateData?.venta ?? null;
+  const exchangeRateData = await getExchangeRatesServer();
   
-  const presentationProduct = toPresentationProduct(product, exchangeRate ?? undefined);
+  
+  const presentationProduct = toPresentationProduct(product, exchangeRateData);
 
   return (
     <PageTransition>

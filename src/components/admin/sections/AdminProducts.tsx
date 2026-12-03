@@ -22,6 +22,7 @@ import { Toaster, toast } from "sonner";
 import { ConfirmModal } from "@/components/ui/confirm-modal";
 import ProductFormModal from "../ProductFormModal";
 import { cleanProductName } from "@/domain/mappers/product-to-presentation";
+import { ExchangeRateCard } from "@/components/admin/exchange-rate-card";
 
 interface Product {
   id: string;
@@ -457,6 +458,10 @@ export default function AdminProducts() {
           </div>
         </div>
       </div>
+
+      {/* Cotizaciones: la de cada catálogo (oficial para Capelletti, cripto
+          para Importados) */}
+      <ExchangeRateCard />
 
       {/* Status Filter + Origin Filter */}
       <div className="flex flex-wrap items-center gap-3">

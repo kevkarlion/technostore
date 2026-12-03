@@ -9,6 +9,11 @@ Branch: `feat/category-catalogs` (stacked on `feat/product-origin`, which owns t
 - **S14** — Asignación hijo + nieto: al seleccionar un nieto (`Importados > Hardware > Placas de video`) el producto queda vinculado al nieto **y** a su hijo padre, igual que los productos de Capelletti guardan `["notebooks","computadoras"]`, para que aparezca filtrando por cualquiera de los dos.
 - **S15** — Aviso de visibilidad: se permite asignar categorías de `Importados` a productos nuevos o editados, con un aviso claro en el formulario de que esos productos todavía no se verán en las categorías del storefront hasta que publiquemos la navegación de catálogos.
 
+- **S16** — La app obtiene **dos** cotizaciones de la misma fuente (dolarapi `/v1/dolares`): `oficial` (Banco Nación) y `cripto`. Un solo fetch, las dos casas.
+- **S17** — La tasa se elige por el `origin` del producto: `supplier` → dólar oficial, `manual` → dólar cripto. Aplica al precio de venta, al costo y al margen, con una sola tasa por producto.
+- **S18** — Un endpoint admin-only trae las cotizaciones **en vivo** (sin el cache de 2h) y el admin las ve en una tarjeta en la sección Productos, con a qué catálogo aplica cada una, la hora de la consulta y un botón "Actualizar".
+- **S19** — Cadena de respaldo de la cripto, **sin caer nunca a la oficial** para un producto manual: (1) cripto fresca → "actualizado"; (2) la última cripto conocida **persistida en la base** → "desactualizado" con su hora; (3) nunca se obtuvo una cripto → el producto queda en USD (su valor base) y el admin ve el aviso.
+
 ## Specs
 
 - **S1** — Two root categories in the `categories` collection: `capelletti` (`source: "supplier"`) and `importados` (`source: "manual"`). The 15 current roots become children of `capelletti`.
@@ -104,10 +109,15 @@ Rules enforced by the service layer:
 2. `scripts/seed-importados-categories.ts` — creates the 11 nodes needed by the manual products: root `importados` + parents `hardware`, `computadoras`, `telefonia`, `audio`, `gaming` + leaves `placas-de-video`, `notebooks`, `celulares`, `parlantes`, `consolas` (slugs prefixed `importados-`).
 3. `scripts/migrate-manual-products.ts` — re-points the 38 products with `origin: "manual"` to the imported counterpart of each category they carry today (e.g. `["placas-de-video","hardware"]` → `["importados-placas-de-video","importados-hardware"]`), preserving cardinality.
 
-- **T7** — (S12) Sección Categorías en el admin: `AdminSection`, sidebar, `SectionRenderer`, sync de URL + Capelletti en solo lectura con aviso. Route: parent. Commit: pendiente.
+- **T7** — (S12) Sección Categorías en el admin: `AdminSection`, sidebar, `SectionRenderer`, sync de URL + Capelletti en solo lectura con aviso. Route: parent. Commit: `5a9d562`.
 - **T8** — (S13, S14, S15) Mini-form de creación en `CategoryDropdown`, selección con cadena de ancestros y aviso de visibilidad en los formularios de producto. Route: delegated writer. Commit: pendiente.
 - **T9** — (S13) Validación de nombre duplicado bajo el mismo padre en el backend. Route: parent. Commit: pendiente.
 - **T10** — (S12..S15) Verificación del flujo completo en `/admin` con la app levantada. Route: parent. Commit: pendiente.
+
+- **T11** — (S16, S18, S19) Núcleo de cotizaciones: `exchange-rate-server` trae oficial + cripto con un solo fetch, persiste la última cripto buena, expone el estado de frescura; `exchange-rate` (cliente) igual; `/api/exchange-rate` devuelve las dos; `/api/admin/exchange-rate` (admin-only) las trae en vivo. Route: delegated writer. Commit: pendiente.
+- **T12** — (S17) Ligar la tasa al producto: helper de tasa por `origin`, `toPresentationProduct` recibe las dos tasas, los 8 call sites, el tipo de presentación lleva `origin`, los componentes de precio del cliente eligen su tasa y el costo/margén de los pedidos usa la tasa del producto. Route: delegated writer. Commit: pendiente.
+- **T13** — (S18) Tarjeta de cotizaciones en la sección Productos del admin. Route: parent. Commit: pendiente.
+- **T14** — (S16..S19) Verificación: precios manual vs scrapeado con la tasa correcta, respaldo de la cripto, suite completa. Route: parent. Commit: pendiente.
 
 ## Tasks
 
@@ -121,6 +131,12 @@ Rules enforced by the service layer:
 - **L17** — Decisiones del usuario (cierre del alcance del admin): **Opción C** (sección Categorías + creación rápida desde el form de producto) con la **opción (i)** de visibilidad (se permite asignar categorías importadas y se avisa que no se verán en el storefront hasta publicar la navegación de catálogos). Reglas cerradas: Capelletti se muestra como gestionada por el scraper (solo lectura con aviso); Importados opera igual (crear, renombrar, mover, reordenar, soft delete y restore) sobre hijos y nietos; la creación rápida genera el slug `importados-...` en el backend, valida nombres duplicados bajo el mismo padre, recarga el árbol y deja la categoría seleccionada; al elegir un nieto el producto queda vinculado al nieto y a su padre; se avisa de la visibilidad.
 
 ## Log
+- **L31** — Implementadas las dos cotizaciones (T11-T14): un solo fetch a dolarapi trae `oficial` y `cripto`; la cripto persiste la última cita buena en la colección `exchange_rates` (respaldo que sobrevive reinicios); `GET /api/admin/exchange-rate` (admin-only) las trae en vivo con su frescura; la tarjeta de cotizaciones quedó en la sección Productos (oficial→Capelletti, cripto→Importados, hora de consulta y botón "Actualizar").
+- **L32** — La tasa se aplica por `origin` del producto en el precio de venta (mapper `toPresentationProduct` + los 8 call sites), en los componentes de precio del cliente (card, `ui/price.tsx`, `premium-gallery.tsx`, `premium-featured-products`) y en el costo/margén de los pedidos (`enrich-cost-price.ts`, que ahora consulta el `origin` de cada producto). Un producto manual NUNCA cae a la oficial: sin cita cripto queda en USD.
+- **L33** — **Bug encontrado verificando**: la pipeline de búsqueda (`src/lib/search/pipeline-stages.ts`) proyectaba un conjunto fijo de campos SIN `origin` ni `externalId` → el mapper resolvía **todos** los resultados de búsqueda como "manual" y los valuaba con la cripto. Corregido proyectando `origin` y `externalId`, con test de regresión (`src/__tests__/search/pipeline-projection.test.ts`).
+- **L34** — Verificado contra la app levantada: los productos manuales devuelven `priceARS` con el factor 1742,95 (cripto) y los scrapeados con 1645 (oficial); la tarjeta del admin muestra ambas cotizaciones como "actualizado"; el respaldo persistido funciona (la cripto persistida se usa cuando el proveedor no manda la casa "cripto").
+- **L29** — Nueva etapa: las **dos tasas**. `dolarapi.com/v1/dolares` ya devuelve la casa `cripto` (1.742,95) junto a la `oficial` (1.645) → un solo fetch, dos tasas, sin dependencia nueva. Reglas acordadas: el `origin` del producto elige la tasa (manual → cripto, scrapeado → oficial), la cripto aplica también al costo y al margen de los pedidos, y la cripto **nunca** cae a la oficial.
+- **L30** — Por qué la cripto "va a fallar": el fallo típico no es la caída del upstream sino que **la casa `cripto` no venga** en el payload (mercado cripto cerrado, feriado, o la casa sin publicar ese día). De ahí la cadena de respaldo: cripto fresca → última cripto conocida **persistida en la base** (sobrevive reinicios y deploys) → nunca hubo cripto ⇒ el producto queda en USD (su valor base) con aviso en el admin.
 - **L26** — El usuario pidió: en el mini-form del selector de categorías el desplegable de padre solo traía las categorías ya creadas, así que no se podía crear una subcategoría (nieto) con un padre que todavía no existía. Reglas que fijó: "Nueva categoría" = hijo de Importados (padre fijo), "Nueva subcategoría" = nieto, y **siempre** con un hijo debajo; si el hijo no existe, el formulario debe exigir crear la categoría (hijo) primero.
 - **L27** — Implementado en `CategoryDropdown` sin tocar el backend (que ya crea un nodo bajo cualquier padre existente):
   - dos tabs: **Nueva categoría** (padre fijo Importados, mostrado como texto) y **Nueva subcategoría**;

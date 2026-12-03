@@ -2,25 +2,16 @@ import { NextRequest, NextResponse } from "next/server";
 import { productController } from "@/api/controllers/product.controller";
 import { productRepository } from "@/api/repository/product.repository";
 import { toPresentationProduct } from "@/domain/mappers/product-to-presentation";
+import { getExchangeRatesServer } from "@/lib/exchange-rate-server";
 import { HttpError, internalServerError } from "@/api/errors/http-error";
 
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
   const q = searchParams.get("q");
 
-  // Get exchange rate for price conversion (use venta for selling price)
-  let exchangeRate: number | undefined;
-  try {
-    const res = await fetch(new URL("/api/exchange-rate", req.url).toString(), { 
-      cache: "no-store" 
-    });
-    if (res.ok) {
-      const data = await res.json();
-      exchangeRate = data?.venta ?? undefined;  // Use venta (sell price) not compra
-    }
-  } catch (err) {
-    console.error("[Products] Failed to get exchange rate:", err);
-  }
+  // Get the exchange rates for the price conversion (official + crypto).
+  // The rate is picked per product by its origin (see toPresentationProduct).
+  const exchangeRates = await getExchangeRatesServer();
 
   // Endpoint de búsqueda
   if (q) {
@@ -28,7 +19,7 @@ export async function GET(req: NextRequest) {
       const page = parseInt(searchParams.get("page") || "1", 10);
       const limit = parseInt(searchParams.get("limit") || "20", 10);
       const result = await productRepository.searchByName(q, { page, limit });
-      const presentationProducts = result.items.map(p => toPresentationProduct(p, exchangeRate ?? undefined));
+      const presentationProducts = result.items.map(p => toPresentationProduct(p, exchangeRates));
       return NextResponse.json({
         products: presentationProducts,
         total: result.total,
@@ -45,7 +36,7 @@ export async function GET(req: NextRequest) {
     try {
       const limit = parseInt(searchParams.get("limit") || "20", 10);
       const products = await productRepository.findFeatured(limit);
-      const presentationProducts = products.map(p => toPresentationProduct(p, exchangeRate ?? undefined));
+      const presentationProducts = products.map(p => toPresentationProduct(p, exchangeRates));
       return NextResponse.json({
         products: presentationProducts,
         total: products.length,

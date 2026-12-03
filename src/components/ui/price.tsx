@@ -2,7 +2,8 @@
 
 import { useState, useEffect } from "react";
 import { clsx } from "clsx";
-import { getExchangeRate, formatARS } from "@/lib/exchange-rate";
+import { getExchangeRates, formatARS } from "@/lib/exchange-rate";
+import type { ProductOrigin } from "@/domain/models/product";
 
 interface PriceProps {
   amount: number;
@@ -11,6 +12,11 @@ interface PriceProps {
   className?: string;
   /** Si es true, convierte el monto (asumido USD) a ARS usando la cotización del día */
   convertToArs?: boolean;
+  /**
+   * Catálogo del producto: define la cotización que se aplica
+   * ("manual" -> dólar cripto, "supplier" -> dólar oficial).
+   */
+  origin?: ProductOrigin;
 }
 
 export function Price({
@@ -19,13 +25,19 @@ export function Price({
   originalAmount,
   className,
   convertToArs,
+  origin = "supplier",
 }: PriceProps) {
   const [rate, setRate] = useState<number | null>(null);
 
   useEffect(() => {
     if (!convertToArs) return;
-    getExchangeRate().then((data) => setRate(data?.venta ?? null));
-  }, [convertToArs]);
+    // La tasa depende del catálogo: manual -> cripto, supplier -> oficial.
+    // Sin cripto, el monto queda en USD (no se usa la oficial).
+    getExchangeRates().then((data) => {
+      const quote = origin === "manual" ? data?.cripto : data?.oficial;
+      setRate(quote?.venta ?? null);
+    });
+  }, [convertToArs, origin]);
 
   // Si convertToArs está activo, convertir USD → ARS
   const effectiveRate = convertToArs ? rate : null;

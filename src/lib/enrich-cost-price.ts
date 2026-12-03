@@ -1,7 +1,15 @@
 import { getDb } from "@/config/db";
 import { ObjectId } from "mongodb";
 import type { OrderItem } from "@/domain/models/order";
-import { getExchangeRateServer } from "@/lib/exchange-rate-server";
+import { getExchangeRatesServer } from "@/lib/exchange-rate-server";
+import { rateForOrigin } from "@/domain/rates";
+
+/**
+ * Tasa usada solo cuando no hay ninguna cotizacion disponible (ni la del
+ * catalogo del producto). No se usa la oficial para un producto manual:
+ * si no hay cripto, el costo y el margen quedan estimados con esta referencia.
+ */
+const DEFAULT_FALLBACK_RATE = 1400;
 
 /**
  * Enriched order item with both USD and ARS values for accounting
@@ -33,21 +41,27 @@ export async function enrichItemsWithCostPrice(
     const products = await db
       .collection("products")
       .find({ _id: { $in: productIds.map((id) => new ObjectId(id)) } })
-      .project({ costPrice: 1, profitMargin: 1 })
+      .project({ costPrice: 1, profitMargin: 1, origin: 1 })
       .toArray();
 
-    const rateData = await getExchangeRateServer();
-    const exchangeRate = rateData?.venta ?? 1400;
+    // Cada producto se valuia con la tasa de SU catalogo: los manuales con el
+    // dolar cripto y los scrapeados con el oficial. El costo y el margen se
+    // calculan con la misma tasa que el precio de venta.
+    const rates = await getExchangeRatesServer();
 
     const productMap = new Map(
       products.map((p: any) => [
         p._id.toString(), 
-        { costPrice: p.costPrice, profitMargin: p.profitMargin }
+        { costPrice: p.costPrice, profitMargin: p.profitMargin, origin: p.origin }
       ])
     );
 
     return items.map((item) => {
-      const costPriceUsd = item.costPrice ?? productMap.get(item.productId)?.costPrice ?? null;
+      const product = item.productId ? productMap.get(item.productId) : undefined;
+      const costPriceUsd = item.costPrice ?? product?.costPrice ?? null;
+      const exchangeRate =
+        rateForOrigin(product?.origin, rates) ?? DEFAULT_FALLBACK_RATE;
+
       const unitPriceArs = item.unitPrice ?? 0;
       const unitPriceUsd = unitPriceArs > 0 ? unitPriceArs / exchangeRate : 0;
       

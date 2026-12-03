@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { productRepository } from "@/api/repository/product.repository";
 import { searchEngine } from "@/lib/search/search-engine";
 import { toPresentationProduct } from "@/domain/mappers/product-to-presentation";
+import { getExchangeRatesServer } from "@/lib/exchange-rate-server";
 import { SearchClient } from "./search-client";
 
 export const metadata: Metadata = {
@@ -18,6 +19,9 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
   const pageNum = Math.max(1, parseInt(page || "1", 10));
   const limit = 20;
 
+  // Las dos cotizaciones: cada producto se valua con la de su catálogo.
+  const exchangeRates = await getExchangeRatesServer();
+
   let result;
   if (query && query.trim()) {
     const searchResult = await searchEngine.search(query, {
@@ -26,7 +30,7 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
       categoryHint: category,
     });
     result = {
-      items: searchResult.items.map((s) => toPresentationProduct(s.product)),
+      items: searchResult.items.map((s) => toPresentationProduct(s.product, exchangeRates)),
       total: searchResult.total,
       page: searchResult.page,
       limit: searchResult.limit,
@@ -35,7 +39,7 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
   } else {
     const products = await productRepository.findFeatured(limit);
     result = {
-      items: products.map(toPresentationProduct),
+      items: products.map((p) => toPresentationProduct(p, exchangeRates)),
       total: products.length,
       page: 1,
       limit,

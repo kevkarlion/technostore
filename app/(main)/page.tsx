@@ -8,7 +8,7 @@ import { TrustBadges } from "@/components/home/trust-badges";
 import { ServiceDifferentials } from "@/components/home/service-differentials";
 import { ContactLocation } from "@/components/home/contact-location";
 import { ScrollRevealSection } from "@/components/home/scroll-reveal-section";
-import { getExchangeRateServer } from "@/lib/exchange-rate-server";
+import { getExchangeRatesServer } from "@/lib/exchange-rate-server";
 
 // Search terms for featured products section
 const FEATURED_SEARCH_TERMS = [
@@ -21,15 +21,15 @@ const FEATURED_SEARCH_TERMS = [
 
 export default async function Home() {
   // Fetch exchange rate and featured products
-  const exchangeRateResponse = getExchangeRateServer();
+  const exchangeRateResponse = getExchangeRatesServer();
   const [exchangeRateData, featuredBackendProducts] = await Promise.all([
     exchangeRateResponse,
     productService.listFeaturedBySearchTerms(FEATURED_SEARCH_TERMS, { perTerm: 2, maxTotal: 10 }),
   ]);
-  const exchangeRate = exchangeRateData?.venta ?? undefined;
+  
 
   const featuredProducts: CatalogProduct[] = featuredBackendProducts.map(
-    (p) => toPresentationProduct(p, exchangeRate)
+    (p) => toPresentationProduct(p, exchangeRateData)
   );
 
   // Fetch categories from DB (used in CategoryShowcase)

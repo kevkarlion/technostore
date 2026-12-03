@@ -1,4 +1,5 @@
 import type { Product as DomainProduct } from "@/types/domain";
+import { rateForOrigin, type RateBundle } from "@/domain/rates";
 import type { Product as DbProduct } from "../models/product";
 
 /**
@@ -21,7 +22,11 @@ export function generateProductSlug(name: string): string {
  */
 export function toPresentationProduct(
   dbProduct: DbProduct,
-  exchangeRate?: number
+  /**
+   * Las cotizaciones disponibles. Acepta también un número suelto (la tasa
+   * oficial) para no romper a los llamadores que todavía pasan una sola cifra.
+   */
+  exchangeRate?: number | RateBundle | null
 ): DomainProduct {
   // Generate slug from cleaned name (consistent with generateStaticParams)
   const slug = generateProductSlug(dbProduct.name);
@@ -100,10 +105,15 @@ export function toPresentationProduct(
     }
   }
 
-  // Compute ARS price if exchange rate is available
+  // Compute ARS price with the rate of the product's catalog:
+  // manual -> crypto dollar, supplier -> official dollar.
+  const rate =
+    typeof exchangeRate === "number"
+      ? exchangeRate
+      : rateForOrigin(dbProduct.origin, exchangeRate);
   let priceARS: number | undefined;
-  if (exchangeRate && exchangeRate > 0 && dbProduct.price > 0) {
-    priceARS = Math.round(dbProduct.price * exchangeRate * 100) / 100;
+  if (rate && rate > 0 && dbProduct.price > 0) {
+    priceARS = Math.round(dbProduct.price * rate * 100) / 100;
   }
 
   // Default values for fields that aren't scraped
@@ -124,6 +134,7 @@ export function toPresentationProduct(
     shortDescription: dbProduct.description || `${cleanProductName(dbProduct.name)} - Available at TechnoStore`,
     specs, // Populated from scraped attributes
     images,
+    origin: dbProduct.origin,
   };
 }
 

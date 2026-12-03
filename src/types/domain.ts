@@ -15,6 +15,8 @@ export interface Category {
   featured?: boolean;
 }
 
+import type { ProductOrigin } from "@/domain/models/product";
+
 export interface ProductImage {
   id: string;
   src: string;
@@ -40,6 +42,11 @@ export interface Product {
   shortDescription: string;
   specs: Record<string, string | number>;
   images: ProductImage[];
+  /**
+   * Origen del producto: define el catálogo y la cotización que se le
+   * aplica ("manual" -> dólar cripto, "supplier" -> dólar oficial).
+   */
+  origin?: ProductOrigin;
 }
 
 export interface CartItem {

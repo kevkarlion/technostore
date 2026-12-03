@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { X, Loader2, Upload, Trash2 } from "lucide-react";
@@ -13,8 +13,7 @@ import type {
 import {
   CATALOG_ROOT_SLUGS,
   IMPORTADOS_ROOT_SLUG,
-  catalogForCategories,
-  catalogForProductOrigin,
+  type Catalog,
 } from "@/domain/catalog";
 import type { ProductOrigin } from "@/domain/models/product";
 
@@ -88,6 +87,9 @@ export default function ProductFormModal({
   const [errors, setErrors] = useState<FormErrors>({});
   const [submitting, setSubmitting] = useState(false);
   const [categories, setCategories] = useState<Category[]>([]);
+  // Origen real del producto editado: define si el admin puede tocar sus
+  // categorías (manual) o si las define el scrape (supplier).
+  const [productOrigin, setProductOrigin] = useState<ProductOrigin>("manual");
   const [selectedCategories, setSelectedCategories] = useState<Set<string>>(
     new Set()
   );
@@ -153,12 +155,12 @@ export default function ProductFormModal({
           currentCategories = product.categories ?? [];
         }
       }
+      setProductOrigin(origin);
 
-      // The catalog of a product is the one its CURRENT categories belong
-      // to: a product loaded by hand can still sit in the supplier tree
-      // until the imported catalog is published on the storefront.
-      const catalog = catalogForCategories(currentCategories) ??
-        catalogForProductOrigin(origin);
+      // A scraped product keeps the category the scrape gave it: the admin
+      // does not pick categories for the supplier catalog. A manually loaded
+      // product is always classified on the imported tree.
+      const catalog: Catalog = origin === "supplier" ? "capelletti" : "importados";
       const source = catalog === "importados" ? "manual" : "supplier";
 
       const response = await fetch(`/api/categories?tree=1&source=${source}`);
@@ -200,6 +202,37 @@ export default function ProductFormModal({
   const hasImportedCategories = Array.from(selectedCategories).some((slug) =>
     slug.startsWith(`${IMPORTADOS_ROOT_SLUG}-`)
   );
+
+  // Un producto del scrapeo no se reclasifica desde el admin: su categoría
+  // es la que le puso el proveedor.
+  const isSupplierProduct = productOrigin === "supplier";
+
+  // Nombres legibles de las categorías actuales (para los avisos de solo
+  // lectura): se resuelven contra el árbol cargado.
+  const categoryNameBySlug = useMemo(() => {
+    const names = new Map<string, string>();
+    const walk = (nodes: Category[]) => {
+      for (const node of nodes) {
+        names.set(node.slug, node.name);
+        if (node.children) walk(node.children);
+      }
+    };
+    walk(categories);
+    return names;
+  }, [categories]);
+
+  const currentCategoryNames = (editProduct?.categories ?? []).map(
+    (slug) => categoryNameBySlug.get(slug) ?? slug
+  );
+
+  // Los productos manuales que todavía apuntan a una hoja de Capelletti.
+  const legacyCategoryNames = isSupplierProduct
+    ? []
+    : currentCategoryNames.filter((_, index) =>
+        !(editProduct?.categories ?? [])[index]?.startsWith(
+          `${IMPORTADOS_ROOT_SLUG}-`
+        )
+      );
 
   if (!open) return null;
 
@@ -516,13 +549,37 @@ export default function ProductFormModal({
             <label className="mb-1 block text-sm font-medium text-[var(--foreground)]">
               Categorías
             </label>
-            <CategoryDropdown
-              categories={categories}
-              selected={selectedCategories}
-              onChange={setSelectedCategories}
-              loading={loadingCategories}
-              onCategoryCreated={handleCategoryCreated}
-            />
+            {isSupplierProduct ? (
+              <div className="rounded-lg border border-slate-800 bg-slate-900/40 p-3">
+                <p className="text-sm text-[var(--foreground)]">
+                  {currentCategoryNames.length > 0
+                    ? currentCategoryNames.join(", ")
+                    : "La define el scrape del proveedor"}
+                </p>
+                <p className="mt-1 text-xs text-[var(--foreground-muted)]">
+                  Este producto viene del scrapeo de Cappelletti: la categoría
+                  la define el proveedor y no se modifica desde acá.
+                </p>
+              </div>
+            ) : (
+              <CategoryDropdown
+                categories={categories}
+                selected={selectedCategories}
+                onChange={setSelectedCategories}
+                loading={loadingCategories}
+                onCategoryCreated={handleCategoryCreated}
+              />
+            )}
+            {legacyCategoryNames.length > 0 && !isSupplierProduct && (
+              <div className="mt-2 rounded-lg border border-slate-800 bg-slate-900/40 p-3 text-xs text-[var(--foreground-muted)]">
+                Hoy está en{" "}
+                <span className="font-medium text-[var(--foreground)]">
+                  {legacyCategoryNames.join(", ")}
+                </span>{" "}
+                (catálogo Capelletti). Se migra al catálogo Importados cuando
+                publiquemos la navegación de catálogos.
+              </div>
+            )}
             {hasImportedCategories && (
               <div className="mt-2 rounded-lg border border-amber-800/50 bg-amber-950/20 p-3 text-xs text-amber-300">
                 Este producto tiene categorías de Importados: todavía no se

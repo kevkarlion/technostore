@@ -271,3 +271,80 @@ describe("NewProductModal", () => {
     });
   });
 });
+
+describe("ProductFormModal — origen del producto", () => {
+  const scraped = {
+    id: "prod-scrapeado",
+    name: "Disco SSD Hiksemi",
+    price: 100,
+    costPrice: 80,
+    profitMargin: 25,
+    currency: "USD",
+    stock: 3,
+    inStock: true,
+    status: "active",
+    categories: ["memorias"],
+    imageUrls: [],
+    cloudinaryUrls: [],
+    origin: "supplier" as const,
+  };
+
+  it("no deja elegir categoría en un producto del scrapeo", async () => {
+    const fetch = vi.fn((url: string | URL | Request) => {
+      const href = typeof url === "string" ? url : url.toString();
+      if (href.includes("/api/categories")) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: () =>
+            Promise.resolve({
+              items: [
+                {
+                  id: "cat-capelletti",
+                  name: "Capelletti",
+                  slug: "capelletti",
+                  path: "capelletti",
+                  depth: 1,
+                  source: "supplier",
+                  position: 0,
+                  isVisible: true,
+                  children: [
+                    {
+                      id: "cat-memorias",
+                      name: "Memorias",
+                      slug: "memorias",
+                      path: "capelletti/memorias",
+                      depth: 2,
+                      source: "supplier",
+                      position: 0,
+                      isVisible: true,
+                      children: [],
+                    },
+                  ],
+                },
+              ],
+              total: 1,
+            }),
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        json: () => Promise.resolve(scraped),
+      });
+    });
+    vi.stubGlobal("fetch", fetch);
+
+    render(<ProductFormModal open onClose={() => {}} onSuccess={() => {}} editProduct={scraped} />);
+
+    await waitFor(() => {
+      expect(screen.getByText(/la define el proveedor/i)).toBeInTheDocument();
+    });
+
+    // No hay selector de categorías: la del scrapeo no se toca.
+    expect(
+      screen.queryByRole("button", { name: /Seleccionar categorías/i })
+    ).toBeNull();
+    expect(screen.getByText("Memorias")).toBeInTheDocument();
+  });
+});

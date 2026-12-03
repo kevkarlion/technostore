@@ -124,6 +124,8 @@ export default function AdminProducts() {
     cloudinaryUrls?: string[];
     costPrice?: number;
     profitMargin?: number;
+    /** Origen del producto: define si sus categorías las elige el admin */
+    origin?: "manual" | "supplier";
   } | null>(null);
   const [loadingEdit, setLoadingEdit] = useState(false);
   const [toggleLoading, setToggleLoading] = useState<string | null>(null);
@@ -731,6 +733,10 @@ export default function AdminProducts() {
                               cloudinaryUrls: data.cloudinaryUrls || [],
                               costPrice: data.costPrice,
                               profitMargin: data.profitMargin,
+                              origin:
+                                data.origin === "supplier"
+                                  ? "supplier"
+                                  : "manual",
                             });
                             setShowProductForm(true);
                           } catch (err) {

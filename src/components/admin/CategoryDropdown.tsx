@@ -161,8 +161,16 @@ export default function CategoryDropdown({
   const ancestors = useMemo(() => buildAncestorMap(roots), [roots]);
 
   const [showCreate, setShowCreate] = useState(false);
+  // Modo del mini-form: "category" crea un HIJO de Importados (nivel 2),
+  // "subcategory" crea un NIETO (nivel 3) y siempre necesita un hijo debajo.
+  const [createMode, setCreateMode] = useState<"category" | "subcategory">(
+    "category"
+  );
   const [createName, setCreateName] = useState("");
   const [createParentId, setCreateParentId] = useState("");
+  // Cuando el padre (hijo) todavía no existe, se crea en el momento.
+  const [createNewParentName, setCreateNewParentName] = useState("");
+  const [creatingNewParent, setCreatingNewParent] = useState(false);
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
 
@@ -172,16 +180,17 @@ export default function CategoryDropdown({
     roots.find((root) => root.slug === IMPORTADOS_ROOT_SLUG) ?? null;
   const canCreate = importedRoot !== null;
 
-  const parentOptions = useMemo(() => {
+  // Los hijos de Importados: son los padres posibles de una subcategoria.
+  const childOptions = useMemo(() => {
     if (!importedRoot) return [];
-    return [
-      { id: importedRoot.id, name: "Importados" },
-      ...importedRoot.children.map((child) => ({
-        id: child.id,
-        name: child.name,
-      })),
-    ];
+    return importedRoot.children.map((child) => ({
+      id: child.id,
+      name: child.name,
+    }));
   }, [importedRoot]);
+
+  // Centinela del boton de radio: "crear la categoria padre".
+  const NEW_PARENT_OPTION = "__new_parent__";
 
   useEffect(() => {
     if (!open) return;
@@ -246,45 +255,96 @@ export default function CategoryDropdown({
     setShowCreate(true);
     setCreateError(null);
     setCreateName("");
-    setCreateParentId(importedRoot?.id ?? "");
+    setCreateMode("category");
+    setCreateParentId("");
+    setCreateNewParentName("");
+  };
+
+  /** Crea una categoría y devuelve el objeto creado (o null). */
+  const postCategory = async (name: string, parentId: string) => {
+    const response = await fetch("/api/categories", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, parentId }),
+    });
+    const data = await response.json().catch(() => null);
+
+    if (!response.ok) {
+      throw new Error(friendlyCreateError(data?.message));
+    }
+
+    return {
+      id: data.id,
+      name: data.name,
+      slug: data.slug,
+      parentId: data.parentId ?? null,
+    };
   };
 
   const handleCreate = async () => {
     const name = createName.trim();
     if (!name) {
-      setCreateError("Escribe un nombre para la categoría");
+      setCreateError(
+        createMode === "category"
+          ? "Escribe un nombre para la categoría"
+          : "Escribe un nombre para la subcategoría"
+      );
       return;
     }
-    if (!createParentId) {
-      setCreateError("Elige el padre de la nueva categoría");
+
+    if (!importedRoot) {
+      setCreateError("No se encontró el catálogo Importados");
       return;
     }
 
     setCreating(true);
     setCreateError(null);
     try {
-      const response = await fetch("/api/categories", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, parentId: createParentId }),
-      });
-      const data = await response.json().catch(() => null);
+      let created: { id: string; name: string; slug: string; parentId: string | null };
 
-      if (!response.ok) {
-        setCreateError(friendlyCreateError(data?.message));
-        return;
+      if (createMode === "category") {
+        // HIJO: el padre es Importados y no se elige.
+        created = await postCategory(name, importedRoot.id);
+      } else {
+        // NIETO: siempre necesita un hijo debajo.
+        let parentId = createParentId;
+
+        if (!parentId) {
+          setCreateError(
+            "Elegí la categoría padre de la subcategoría"
+          );
+          return;
+        }
+
+        if (parentId === NEW_PARENT_OPTION) {
+          const parentName = createNewParentName.trim();
+          if (!parentName) {
+            setCreateError(
+              "Escribe el nombre de la categoría padre"
+            );
+            return;
+          }
+
+          // Primero se crea la categoría (hijo) que va a hacer de padre.
+          setCreatingNewParent(true);
+          const parent = await postCategory(parentName, importedRoot.id);
+          setCreatingNewParent(false);
+          parentId = parent.id;
+        }
+
+        created = await postCategory(name, parentId);
       }
 
-      onCategoryCreated?.({
-        id: data.id,
-        name: data.name,
-        slug: data.slug,
-        parentId: data.parentId ?? null,
-      });
+      onCategoryCreated?.(created);
       setShowCreate(false);
       setCreateName("");
-    } catch {
-      setCreateError("No se pudo crear la categoría");
+      setCreateParentId("");
+      setCreateNewParentName("");
+    } catch (err) {
+      setCreatingNewParent(false);
+      setCreateError(
+        err instanceof Error ? err.message : "No se pudo crear la categoría"
+      );
     } finally {
       setCreating(false);
     }
@@ -416,10 +476,39 @@ export default function CategoryDropdown({
                   + Nueva categoría / subcategoría
                 </button>
               ) : (
-                <div className="space-y-2">
-                  <p className="text-xs font-semibold text-[var(--foreground)]">
-                    Nueva categoría / subcategoría
-                  </p>
+                <div className="space-y-3">
+                  {/* Modo: una categoria (hijo) o una subcategoria (nieto) */}
+                  <div
+                    role="tablist"
+                    aria-label="Tipo de categoría a crear"
+                    className="flex gap-1 rounded-lg border border-slate-800 bg-slate-950/60 p-1"
+                  >
+                    {(
+                      [
+                        ["category", "Nueva categoría"],
+                        ["subcategory", "Nueva subcategoría"],
+                      ] as const
+                    ).map(([mode, label]) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        role="tab"
+                        aria-selected={createMode === mode}
+                        onClick={() => {
+                          setCreateMode(mode);
+                          setCreateError(null);
+                        }}
+                        className={`flex-1 rounded-md px-2 py-1 text-xs font-medium transition ${
+                          createMode === mode
+                            ? "bg-[var(--accent)] text-zinc-900"
+                            : "text-[var(--foreground-muted)] hover:text-[var(--foreground)]"
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+
                   <input
                     type="text"
                     value={createName}
@@ -430,22 +519,87 @@ export default function CategoryDropdown({
                         handleCreate();
                       }
                     }}
-                    placeholder="Nombre de la categoría"
-                    aria-label="Nombre de la nueva categoría"
+                    placeholder={
+                      createMode === "category"
+                        ? "Nombre de la categoría"
+                        : "Nombre de la subcategoría"
+                    }
+                    aria-label={
+                      createMode === "category"
+                        ? "Nombre de la nueva categoría"
+                        : "Nombre de la nueva subcategoría"
+                    }
                     className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-sm text-[var(--foreground)] placeholder:text-[var(--foreground-muted)] focus:border-emerald-500 focus:outline-none"
                   />
-                  <select
-                    value={createParentId}
-                    onChange={(event) => setCreateParentId(event.target.value)}
-                    aria-label="Padre de la nueva categoría"
-                    className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-sm text-[var(--foreground)] focus:border-emerald-500 focus:outline-none"
-                  >
-                    {parentOptions.map((option) => (
-                      <option key={option.id} value={option.id}>
-                        {option.name}
-                      </option>
-                    ))}
-                  </select>
+
+                  {createMode === "category" ? (
+                    <p className="text-xs text-[var(--foreground-muted)]">
+                      Se creará dentro de{" "}
+                      <span className="font-medium text-[var(--foreground)]">
+                        Importados
+                      </span>
+                      .
+                    </p>
+                  ) : (
+                    <div className="space-y-2">
+                      <p className="text-xs font-medium text-[var(--foreground-muted)]">
+                        Categoría padre:
+                      </p>
+                      <div
+                        role="radiogroup"
+                        aria-label="Categoría padre de la subcategoría"
+                        className="space-y-1"
+                      >
+                        {childOptions.map((option) => (
+                          <label
+                            key={option.id}
+                            className="flex cursor-pointer items-center gap-2 text-sm text-[var(--foreground)]"
+                          >
+                            <input
+                              type="radio"
+                              name="create-parent"
+                              value={option.id}
+                              checked={createParentId === option.id}
+                              onChange={() => setCreateParentId(option.id)}
+                              className="h-3.5 w-3.5 accent-emerald-500"
+                            />
+                            {option.name}
+                          </label>
+                        ))}
+                        <label className="flex cursor-pointer items-center gap-2 text-sm text-emerald-400">
+                          <input
+                            type="radio"
+                            name="create-parent"
+                            value={NEW_PARENT_OPTION}
+                            checked={createParentId === NEW_PARENT_OPTION}
+                            onChange={() => setCreateParentId(NEW_PARENT_OPTION)}
+                            className="h-3.5 w-3.5 accent-emerald-500"
+                          />
+                          + Crear una categoría padre…
+                        </label>
+                      </div>
+
+                      {createParentId === NEW_PARENT_OPTION && (
+                        <div className="space-y-1 rounded-lg border border-slate-800 bg-slate-950/60 p-2">
+                          <p className="text-xs text-[var(--foreground-muted)]">
+                            Primero se crea la categoría (hijo de Importados) y
+                            la subcategoría queda debajo de ella.
+                          </p>
+                          <input
+                            type="text"
+                            value={createNewParentName}
+                            onChange={(event) =>
+                              setCreateNewParentName(event.target.value)
+                            }
+                            placeholder="Nombre de la categoría padre"
+                            aria-label="Nombre de la nueva categoría padre"
+                            className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-sm text-[var(--foreground)] placeholder:text-[var(--foreground-muted)] focus:border-emerald-500 focus:outline-none"
+                          />
+                        </div>
+                      )}
+                    </div>
+                  )}
+
                   {createError && (
                     <p role="alert" className="text-xs text-rose-400">
                       {createError}
@@ -458,7 +612,13 @@ export default function CategoryDropdown({
                       disabled={creating}
                       className="rounded-lg bg-emerald-600 px-3 py-1 text-xs font-medium text-white transition hover:bg-emerald-500 disabled:opacity-50"
                     >
-                      {creating ? "Creando..." : "Crear"}
+                      {creating
+                        ? creatingNewParent
+                          ? "Creando la categoría padre..."
+                          : "Creando..."
+                        : createMode === "category"
+                        ? "Crear categoría"
+                        : "Crear subcategoría"}
                     </button>
                     <button
                       type="button"

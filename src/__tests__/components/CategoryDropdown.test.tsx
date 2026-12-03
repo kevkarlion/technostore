@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import CategoryDropdown from "@/components/admin/CategoryDropdown";
+import CategoryDropdown, { sortBySpecificity } from "@/components/admin/CategoryDropdown";
 
 const categories = [
   {
@@ -386,3 +386,50 @@ describe("CategoryDropdown", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
+
+describe("sortBySpecificity", () => {
+  const tree = [
+    {
+      id: "1",
+      name: "Importados",
+      slug: "importados",
+      depth: 1,
+      children: [
+        {
+          id: "2",
+          name: "Hardware",
+          slug: "importados-hardware",
+          depth: 2,
+          children: [
+            {
+              id: "3",
+              name: "Placas de Video",
+              slug: "importados-placas-de-video",
+              depth: 3,
+              children: [],
+            },
+          ],
+        },
+      ],
+    },
+  ];
+
+  it("ordena la hoja primero y despues los ancestros", () => {
+    expect(
+      sortBySpecificity(
+        ["importados-hardware", "importados-placas-de-video"],
+        tree
+      )
+    ).toEqual(["importados-placas-de-video", "importados-hardware"]);
+  });
+
+  it("deja intacto un orden que ya es correcto", () => {
+    expect(
+      sortBySpecificity(
+        ["importados-placas-de-video", "importados-hardware"],
+        tree
+      )
+    ).toEqual(["importados-placas-de-video", "importados-hardware"]);
+  });
+});
+

@@ -10,6 +10,7 @@
  */
 import { chromium } from "playwright";
 import "dotenv/config";
+import { MongoClient } from "mongodb";
 
 const BASE = process.env.ADMIN_BASE_URL || "http://localhost:3121";
 const EMAIL = process.env.ADMIN_EMAIL;
@@ -199,6 +200,18 @@ try {
     for (const e of realErrors.slice(0, 5)) console.log("  -", e.slice(0, 200));
   }
   await browser.close();
+
+  // Limpieza: las categorias de prueba que se crearon quedan en la base.
+  if (process.env.MONGODB_URI && process.env.MONGODB_DB_NAME) {
+    const client = new MongoClient(process.env.MONGODB_URI);
+    await client.connect();
+    const categories = client
+      .db(process.env.MONGODB_DB_NAME)
+      .collection("categories");
+    const result = await categories.deleteMany({ name: /^QA Verif/ });
+    console.log(`\nLimpieza: ${result.deletedCount} categorias de prueba eliminadas.`);
+    await client.close();
+  }
 }
 
 const failed = results.filter((r) => !r.ok);

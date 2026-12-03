@@ -337,6 +337,9 @@ export default function AdminCategories() {
     const siblingIndex = siblings.findIndex(
       (sibling) => sibling.id === category.id
     );
+    // The supplier taxonomy belongs to the scraper: it is shown, but it is
+    // not editable from the admin, so the next sync cannot undo the change.
+    const isReadOnly = category.source === "supplier";
 
     return (
       <div key={category.id}>
@@ -385,7 +388,7 @@ export default function AdminCategories() {
               {isDeleted && <Badge tone="danger">Eliminada</Badge>}
             </div>
             <div className="flex shrink-0 gap-1">
-              {!isDeleted && (
+              {!isDeleted && !isReadOnly && (
                 <Button
                   variant="ghost"
                   size="sm"
@@ -397,17 +400,19 @@ export default function AdminCategories() {
                   <Plus className="h-4 w-4" />
                 </Button>
               )}
-              <Button
-                variant="ghost"
-                size="sm"
-                className="h-9 w-9 p-0"
-                title="Editar categoría"
-                aria-label={`Editar ${category.name}`}
-                onClick={() => openEdit(category)}
-              >
-                <Edit3 className="h-4 w-4" />
-              </Button>
-              {!isRoot && !isDeleted && (
+              {!isReadOnly && !isRoot && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-9 w-9 p-0"
+                  title="Editar categoría"
+                  aria-label={`Editar ${category.name}`}
+                  onClick={() => openEdit(category)}
+                >
+                  <Edit3 className="h-4 w-4" />
+                </Button>
+              )}
+              {!isRoot && !isDeleted && !isReadOnly && (
                 <Button
                   variant="ghost"
                   size="sm"
@@ -420,18 +425,20 @@ export default function AdminCategories() {
                 </Button>
               )}
               {isDeleted ? (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="h-9 w-9 p-0 text-emerald-400"
-                  title="Restaurar categoría"
-                  aria-label={`Restaurar ${category.name}`}
-                  onClick={() => restoreCategory(category)}
-                >
-                  <RotateCcw className="h-4 w-4" />
-                </Button>
+                !isReadOnly && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-9 w-9 p-0 text-emerald-400"
+                    title="Restaurar categoría"
+                    aria-label={`Restaurar ${category.name}`}
+                    onClick={() => restoreCategory(category)}
+                  >
+                    <RotateCcw className="h-4 w-4" />
+                  </Button>
+                )
               ) : (
-                !isRoot && (
+                !isRoot && !isReadOnly && (
                   <Button
                     variant="ghost"
                     size="sm"
@@ -444,28 +451,32 @@ export default function AdminCategories() {
                   </Button>
                 )
               )}
-              <Button
-                variant="ghost"
-                size="sm"
-                className="h-9 w-9 p-0"
-                title="Subir categoría"
-                aria-label={`Subir ${category.name}`}
-                disabled={siblingIndex <= 0}
-                onClick={() => reorder(category, -1)}
-              >
-                <ChevronDown className="h-4 w-4" />
-              </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                className="h-9 w-9 p-0"
-                title="Bajar categoría"
-                aria-label={`Bajar ${category.name}`}
-                disabled={siblingIndex < 0 || siblingIndex >= siblings.length - 1}
-                onClick={() => reorder(category, 1)}
-              >
-                <ChevronDown className="h-4 w-4 -rotate-180" />
-              </Button>
+              {!isReadOnly && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-9 w-9 p-0"
+                  title="Subir categoría"
+                  aria-label={`Subir ${category.name}`}
+                  disabled={siblingIndex <= 0}
+                  onClick={() => reorder(category, -1)}
+                >
+                  <ChevronDown className="h-4 w-4" />
+                </Button>
+              )}
+              {!isReadOnly && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-9 w-9 p-0"
+                  title="Bajar categoría"
+                  aria-label={`Bajar ${category.name}`}
+                  disabled={siblingIndex < 0 || siblingIndex >= siblings.length - 1}
+                  onClick={() => reorder(category, 1)}
+                >
+                  <ChevronDown className="h-4 w-4 -rotate-180" />
+                </Button>
+              )}
             </div>
           </div>
         </div>
@@ -508,6 +519,24 @@ export default function AdminCategories() {
         >
           Actualizar
         </Button>
+      </div>
+
+      <div className="rounded-xl border border-amber-800/50 bg-amber-950/20 p-4">
+        <p className="text-sm font-medium text-amber-200">
+          Dos catálogos, dos reglas distintas
+        </p>
+        <ul className="mt-2 space-y-1 text-xs text-[var(--foreground-muted)]">
+          <li>
+            <span className="font-medium text-[var(--foreground)]">Capelletti</span>: la
+            taxonomía la gestiona el scraper, por eso es de solo lectura. Editarla
+            se perdería en la próxima sincronización.
+          </li>
+          <li>
+            <span className="font-medium text-[var(--foreground)]">Importados</span>: la
+            gestionás vos. Podés crear, renombrar, mover, reordenar, dar de baja y
+            restaurar hijos y nietos.
+          </li>
+        </ul>
       </div>
 
       {loading && categories.length === 0 ? (

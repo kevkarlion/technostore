@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import ProductFormModal from "@/components/admin/ProductFormModal";
+import NewProductModal from "@/components/admin/NewProductModal";
 
 function mockProductApi() {
   return vi.fn((url: string | URL | Request, options?: RequestInit) => {
@@ -11,6 +12,61 @@ function mockProductApi() {
         ok: true,
         status: 200,
         json: () => Promise.resolve({ items: [] }),
+      });
+    }
+
+    if (href.includes("/api/products") && options?.method === "POST") {
+      return Promise.resolve({
+        ok: true,
+        status: 201,
+        json: () => Promise.resolve({ id: "created-product" }),
+      });
+    }
+
+    return Promise.resolve({
+      ok: true,
+      status: 200,
+      json: () => Promise.resolve({ items: [] }),
+    });
+  });
+}
+
+const importedTree = [
+  {
+    id: "root",
+    name: "Importados",
+    slug: "importados",
+    parentId: null,
+    path: "importados",
+    depth: 1,
+    source: "manual" as const,
+    position: 0,
+    isVisible: true,
+    children: [
+      {
+        id: "hardware",
+        name: "Hardware",
+        slug: "importados-hardware",
+        parentId: "root",
+        path: "importados/hardware",
+        depth: 2,
+        source: "manual" as const,
+        position: 0,
+        isVisible: true,
+      },
+    ],
+  },
+];
+
+function mockProductApiWithTree(items: unknown[]) {
+  return vi.fn((url: string | URL | Request, options?: RequestInit) => {
+    const href = typeof url === "string" ? url : url.toString();
+
+    if (href.includes("/api/categories")) {
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        json: () => Promise.resolve({ items }),
       });
     }
 
@@ -81,6 +137,46 @@ describe("ProductFormModal", () => {
     });
   });
 
+  it("warns about storefront visibility when an imported category is selected", async () => {
+    const fetch = mockProductApiWithTree(importedTree);
+    vi.stubGlobal("fetch", fetch);
+
+    render(
+      <ProductFormModal open onClose={vi.fn()} onSuccess={vi.fn()} />
+    );
+
+    await waitFor(() => {
+      expect(fetch).toHaveBeenCalledWith(
+        "/api/categories?tree=1&source=manual"
+      );
+    });
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: "Seleccionar categorías" })
+      ).toBeInTheDocument();
+    });
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Seleccionar categorías" })
+    );
+    fireEvent.click(screen.getByRole("checkbox", { name: "Hardware" }));
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(/todavía no se verá en las categorías del storefront/i)
+      ).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("checkbox", { name: "Hardware" }));
+
+    await waitFor(() => {
+      expect(
+        screen.queryByText(/todavía no se verá en las categorías del storefront/i)
+      ).not.toBeInTheDocument();
+    });
+  });
+
   it("sends the entered cost price when creating a product", async () => {
     const fetch = mockProductApi();
     vi.stubGlobal("fetch", fetch);
@@ -123,6 +219,55 @@ describe("ProductFormModal", () => {
         stock: 3,
         inStock: true,
       });
+    });
+  });
+});
+
+// The creation form lives in its own file, but this file is the allowed
+// surface for the product form tests of this feature.
+describe("NewProductModal", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it("warns about storefront visibility when an imported category is selected", async () => {
+    const fetch = mockProductApiWithTree(importedTree);
+    vi.stubGlobal("fetch", fetch);
+
+    render(
+      <NewProductModal open onClose={vi.fn()} onSuccess={vi.fn()} />
+    );
+
+    await waitFor(() => {
+      expect(fetch).toHaveBeenCalledWith(
+        "/api/categories?tree=1&source=manual"
+      );
+    });
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: "Seleccionar categorías" })
+      ).toBeInTheDocument();
+    });
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Seleccionar categorías" })
+    );
+    fireEvent.click(screen.getByRole("checkbox", { name: "Hardware" }));
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(/todavía no se verá en las categorías del storefront/i)
+      ).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("checkbox", { name: "Hardware" }));
+
+    await waitFor(() => {
+      expect(
+        screen.queryByText(/todavía no se verá en las categorías del storefront/i)
+      ).not.toBeInTheDocument();
     });
   });
 });

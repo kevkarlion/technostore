@@ -7,6 +7,7 @@ import { motion, AnimatePresence } from "framer-motion";
 // Lazy load all sections for code-splitting
 const sections: Record<AdminSection, () => Promise<{ default: ComponentType }>> = {
   products: () => import("./sections/AdminProducts"),
+  categories: () => import("./sections/AdminCategories"),
   orders: () => import("./sections/AdminOrders"),
   customers: () => import("./sections/AdminCustomers"),
   users: () => import("./sections/AdminUsers"),

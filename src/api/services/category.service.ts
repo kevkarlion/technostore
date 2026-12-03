@@ -78,6 +78,16 @@ export const categoryService = {
     if (!parent) throw notFound("Parent category not found");
     if (parent.deletedAt) throw badRequest("Parent category is deleted");
 
+    // The supplier taxonomy belongs to the scraper: adding a node under it
+    // would be undone by the next sync.
+    if (parent.source === "supplier") {
+      throw badRequest(
+        "The Capelletti taxonomy is managed by the scraper and cannot be extended from the admin"
+      );
+    }
+
+    await this.assertNameIsFree(dto.name, parent.id, null);
+
     return categoryRepository.create({
       name: dto.name,
       parentId: parent.id,
@@ -88,8 +98,46 @@ export const categoryService = {
     });
   },
 
+  /**
+   * Rejects a name that is already used by a sibling.
+   *
+   * Two categories with the same name under the same parent make the admin
+   * tree ambiguous (and the slug generator would collide), so the name is
+   * unique per parent, case and whitespace insensitive.
+   */
+  async assertNameIsFree(
+    name: string,
+    parentId: string,
+    excludeId: string | null
+  ): Promise<void> {
+    const normalized = name.trim().toLowerCase();
+    const siblings = await categoryRepository.findChildren(parentId, true);
+    const clash = siblings.find(
+      (sibling) =>
+        sibling.id !== excludeId &&
+        sibling.name.trim().toLowerCase() === normalized
+    );
+
+    if (clash) {
+      throw badRequest(
+        `There is already a category named "${name.trim()}" under this parent`
+      );
+    }
+  },
+
   async update(id: string, dto: UpdateCategoryDTO): Promise<Category> {
-    await this.getById(id);
+    const category = await this.getById(id);
+
+    if (category.source === "supplier") {
+      throw badRequest(
+        "The Capelletti taxonomy is managed by the scraper and cannot be edited from the admin"
+      );
+    }
+
+    if (dto.name !== undefined && category.parentId) {
+      await this.assertNameIsFree(dto.name, category.parentId, category.id);
+    }
+
     const updated = await categoryRepository.update(id, dto);
     if (!updated) throw notFound("Category not found");
     return updated;

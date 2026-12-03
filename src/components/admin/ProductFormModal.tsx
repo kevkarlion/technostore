@@ -1,14 +1,18 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { X, Loader2, Upload, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import CategoryDropdown from "./CategoryDropdown";
-import type { CategoryDropdownCategory } from "./CategoryDropdown";
+import CategoryDropdown, { categoryChainFor } from "./CategoryDropdown";
+import type {
+  CategoryDropdownCategory,
+  CategoryDropdownCreatedCategory,
+} from "./CategoryDropdown";
 import {
   CATALOG_ROOT_SLUGS,
+  IMPORTADOS_ROOT_SLUG,
   catalogForCategories,
   catalogForProductOrigin,
 } from "@/domain/catalog";
@@ -135,51 +139,67 @@ export default function ProductFormModal({
   }, [open, editProduct]);
 
   // Load only the catalog that owns the product.
+  const loadCategories = useCallback(async (): Promise<Category[]> => {
+    setLoadingCategories(true);
+    try {
+      let origin: ProductOrigin = editProduct?.origin ?? "manual";
+      let currentCategories: string[] = editProduct?.categories ?? [];
+
+      if (!editProduct?.origin && productId) {
+        const productResponse = await fetch(`/api/products/${productId}`);
+        if (productResponse.ok) {
+          const product = await productResponse.json();
+          origin = product.origin === "supplier" ? "supplier" : "manual";
+          currentCategories = product.categories ?? [];
+        }
+      }
+
+      // The catalog of a product is the one its CURRENT categories belong
+      // to: a product loaded by hand can still sit in the supplier tree
+      // until the imported catalog is published on the storefront.
+      const catalog = catalogForCategories(currentCategories) ??
+        catalogForProductOrigin(origin);
+      const source = catalog === "importados" ? "manual" : "supplier";
+
+      const response = await fetch(`/api/categories?tree=1&source=${source}`);
+      if (!response.ok) throw new Error("Error al cargar categorías");
+      const data = await response.json();
+      const items = filterCatalogTree(data.items || [], catalog);
+      setCategories(items);
+      return items;
+    } catch (err) {
+      console.error("[ProductForm] Error loading categories:", err);
+      toast.error("Error al cargar categorías");
+      return [];
+    } finally {
+      setLoadingCategories(false);
+    }
+  }, [editProduct?.origin, editProduct?.categories, productId]);
+
   useEffect(() => {
     if (!open) return;
-    let cancelled = false;
+    loadCategories();
+  }, [open, loadCategories]);
 
-    const load = async () => {
-      setLoadingCategories(true);
-      try {
-        let origin: ProductOrigin = editProduct?.origin ?? "manual";
-        let currentCategories: string[] = editProduct?.categories ?? [];
+  // Recarga el árbol y deja la categoría recién creada seleccionada
+  // junto con su cadena de ancestros.
+  const handleCategoryCreated = async (
+    created: CategoryDropdownCreatedCategory
+  ) => {
+    const items = await loadCategories();
+    const chain = categoryChainFor(items, created.slug);
+    setSelectedCategories((prev) => {
+      const next = new Set(prev);
+      for (const slug of chain) next.add(slug);
+      return next;
+    });
+  };
 
-        if (!editProduct?.origin && productId) {
-          const productResponse = await fetch(`/api/products/${productId}`);
-          if (productResponse.ok) {
-            const product = await productResponse.json();
-            origin = product.origin === "supplier" ? "supplier" : "manual";
-            currentCategories = product.categories ?? [];
-          }
-        }
-
-        // The catalog of a product is the one its CURRENT categories belong
-        // to: a product loaded by hand can still sit in the supplier tree
-        // until the imported catalog is published on the storefront.
-        const catalog = catalogForCategories(currentCategories) ??
-          catalogForProductOrigin(origin);
-        const source = catalog === "importados" ? "manual" : "supplier";
-
-        const response = await fetch(`/api/categories?tree=1&source=${source}`);
-        if (!response.ok) throw new Error("Error al cargar categorías");
-        const data = await response.json();
-        if (!cancelled) {
-          setCategories(filterCatalogTree(data.items || [], catalog));
-        }
-      } catch (err) {
-        console.error("[ProductForm] Error loading categories:", err);
-        if (!cancelled) toast.error("Error al cargar categorías");
-      } finally {
-        if (!cancelled) setLoadingCategories(false);
-      }
-    };
-
-    load();
-    return () => {
-      cancelled = true;
-    };
-  }, [open, editProduct?.origin, editProduct?.categories, productId]);
+  // Aviso de visibilidad: las categorías de Importados todavía no están
+  // publicadas en la navegación del storefront.
+  const hasImportedCategories = Array.from(selectedCategories).some((slug) =>
+    slug.startsWith(`${IMPORTADOS_ROOT_SLUG}-`)
+  );
 
   if (!open) return null;
 
@@ -501,7 +521,15 @@ export default function ProductFormModal({
               selected={selectedCategories}
               onChange={setSelectedCategories}
               loading={loadingCategories}
+              onCategoryCreated={handleCategoryCreated}
             />
+            {hasImportedCategories && (
+              <div className="mt-2 rounded-lg border border-amber-800/50 bg-amber-950/20 p-3 text-xs text-amber-300">
+                Este producto tiene categorías de Importados: todavía no se
+                verá en las categorías del storefront hasta que publiquemos la
+                navegación de catálogos.
+              </div>
+            )}
           </div>
 
           {/* Imágenes */}

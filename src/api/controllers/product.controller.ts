@@ -6,6 +6,7 @@ import {
 } from "@/domain/dto/product.dto";
 import { productService } from "../services/product.service";
 import { productMapper } from "@/domain/mappers/product.mapper";
+import { getExchangeRatesServer } from "@/lib/exchange-rate-server";
 import { badRequest } from "../errors/http-error";
 
 const listQuerySchema = z.object({
@@ -33,8 +34,11 @@ export const productController = {
     }
 
     const result = await productService.listProducts(parsed.data);
+    // Las dos cotizaciones: cada producto se muestra en USD y, aparte, su
+    // equivalencia en pesos con la cotizacion de SU catalogo.
+    const rates = await getExchangeRatesServer();
     return {
-      items: result.items.map((p) => productMapper.toResponse(p)),
+      items: result.items.map((p) => productMapper.toResponse(p, rates)),
       total: result.total,
       page: result.page,
       limit: result.limit,
@@ -50,7 +54,7 @@ export const productController = {
     }
 
     const created = await productService.createProduct(parsed.data);
-    return productMapper.toResponse(created);
+    return productMapper.toResponse(created, await getExchangeRatesServer());
   },
 
   async getById(req: NextRequest, id: string) {
@@ -58,7 +62,7 @@ export const productController = {
     if (!product) {
       throw notFound("Product not found");
     }
-    return productMapper.toResponse(product);
+    return productMapper.toResponse(product, await getExchangeRatesServer());
   },
 
   async update(req: NextRequest, id: string, body: unknown) {
@@ -68,7 +72,7 @@ export const productController = {
     }
 
     const updated = await productService.updateProduct(id, parsed.data);
-    return productMapper.toResponse(updated);
+    return productMapper.toResponse(updated, await getExchangeRatesServer());
   },
 };
 

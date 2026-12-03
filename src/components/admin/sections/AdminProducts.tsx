@@ -41,6 +41,14 @@ interface Product {
   origin?: "manual" | "supplier";
   /** Nombre del proveedor (solo productos scrapeados) */
   supplier?: string;
+  /** Precio de venta en pesos, con la cotizacion del catalogo del producto */
+  priceARS?: number;
+  /** Cotizacion aplicada: valor, casa (oficial/cripto) y frescura */
+  rateApplied?: number | null;
+  rateHouse?: "oficial" | "cripto" | null;
+  rateFreshness?: "actualizado" | "desactualizado" | "sin-dato";
+  /** Que cotizacion falta cuando no se pudo convertir */
+  rateMissing?: string | null;
 }
 
 /**
@@ -64,6 +72,42 @@ function productCategoryName(
     product.categories?.[0] ?? product.category ?? "";
   if (!slug) return "Sin categoría";
   return names[slug] ?? slug;
+}
+
+/**
+ * Precio final en pesos, con la cotizacion que se aplico.
+ * Si el producto no tiene cotizacion (ej. un manual sin dolar cripto), se
+ * avisa en vez de mostrar un numero inventado.
+ */
+function productPriceArs(product: {
+  priceARS?: number;
+  rateHouse?: string | null;
+  rateFreshness?: string | null;
+  rateMissing?: string | null;
+}) {
+  if (typeof product.priceARS === "number" && product.priceARS > 0) {
+    return {
+      value: `$${product.priceARS.toLocaleString("es-AR", {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      })}`,
+      hint:
+        product.rateFreshness === "desactualizado"
+          ? `${product.rateHouse === "cripto" ? "cripto" : "oficial"} desactualizado`
+          : product.rateHouse === "cripto"
+            ? "dólar cripto"
+            : "dólar oficial",
+      stale: product.rateFreshness === "desactualizado",
+    };
+  }
+
+  return {
+    value: "—",
+    hint: product.rateMissing
+      ? `sin ${product.rateMissing.toLowerCase()}`
+      : "sin cotización",
+    stale: false,
+  };
 }
 
 function originBadgeLabel(origin?: string, supplier?: string): string {
@@ -217,6 +261,11 @@ export default function AdminProducts() {
         status: p.status || "active",
         origin: p.origin,
         supplier: p.supplier,
+        priceARS: p.priceARS,
+        rateApplied: p.rateApplied,
+        rateHouse: p.rateHouse,
+        rateFreshness: p.rateFreshness,
+        rateMissing: p.rateMissing,
         imageUrl: p.images?.[0]?.src || p.imageUrls?.[0] || p.cloudinaryUrls?.[0],
       }));
 
@@ -651,8 +700,21 @@ export default function AdminProducts() {
                     </span>
                   </td>
                   <td className="px-3 py-3">
-                    <span className="text-sm font-medium text-[var(--foreground)]">
+                    <span className="block text-sm font-medium text-[var(--foreground)]">
                       ${product.price.toFixed(2)}
+                    </span>
+                    <span
+                      className={`mt-0.5 block text-xs ${
+                        productPriceArs(product).stale
+                          ? "text-amber-300"
+                          : "text-[var(--foreground-muted)]"
+                      }`}
+                      title="Precio final en pesos con la cotización del catálogo"
+                    >
+                      {productPriceArs(product).value}
+                      <span className="ml-1 text-[10px] uppercase tracking-wide opacity-80">
+                        {productPriceArs(product).hint}
+                      </span>
                     </span>
                   </td>
                   <td className="px-3 py-3">
@@ -947,6 +1009,18 @@ export default function AdminProducts() {
                   </p>
                   <p className="mt-0.5 text-sm font-semibold text-[var(--foreground)]">
                     ${product.price.toFixed(2)}
+                  </p>
+                  <p
+                    className={`mt-0.5 text-[11px] ${
+                      productPriceArs(product).stale
+                        ? "text-amber-300"
+                        : "text-[var(--foreground-muted)]"
+                    }`}
+                  >
+                    {productPriceArs(product).value}
+                    <span className="ml-1 text-[9px] uppercase tracking-wide opacity-80">
+                      {productPriceArs(product).hint}
+                    </span>
                   </p>
                 </div>
                 <div className="rounded-lg bg-slate-900/50 p-2.5">

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -10,8 +10,12 @@ import {
   Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
-import CategoryDropdown from "./CategoryDropdown";
-import type { CategoryDropdownCategory } from "./CategoryDropdown";
+import CategoryDropdown, { categoryChainFor } from "./CategoryDropdown";
+import type {
+  CategoryDropdownCategory,
+  CategoryDropdownCreatedCategory,
+} from "./CategoryDropdown";
+import { IMPORTADOS_ROOT_SLUG } from "@/domain/catalog";
 
 interface NewProductModalProps {
   open: boolean;
@@ -71,21 +75,48 @@ export default function NewProductModal({
     return null;
   })();
 
+  // Aviso de visibilidad: las categorías de Importados todavía no están
+  // publicadas en la navegación del storefront.
+  const hasImportedCategories = Array.from(selectedCategories).some((slug) =>
+    slug.startsWith(`${IMPORTADOS_ROOT_SLUG}-`)
+  );
+
   // Cargar categorías al abrir el modal
+  const loadCategories = useCallback(async (): Promise<Category[]> => {
+    setLoadingCategories(true);
+    try {
+      const res = await fetch("/api/categories?tree=1&source=manual");
+      const data = await res.json();
+      const items = (data.items || []) as Category[];
+      setCategories(items);
+      return items;
+    } catch (err) {
+      console.error("[NewProduct] Error loading categories:", err);
+      toast.error("Error al cargar categorías");
+      return [];
+    } finally {
+      setLoadingCategories(false);
+    }
+  }, []);
+
   useEffect(() => {
     if (!open) return;
-    setLoadingCategories(true);
-    fetch("/api/categories?tree=1&source=manual")
-      .then((res) => res.json())
-      .then((data) => {
-        setCategories(data.items || []);
-      })
-      .catch((err) => {
-        console.error("[NewProduct] Error loading categories:", err);
-        toast.error("Error al cargar categorías");
-      })
-      .finally(() => setLoadingCategories(false));
-  }, [open]);
+    loadCategories();
+  }, [open, loadCategories]);
+
+  // Recarga el árbol y deja la categoría recién creada seleccionada
+  // junto con su cadena de ancestros.
+  const handleCategoryCreated = async (
+    created: CategoryDropdownCreatedCategory
+  ) => {
+    const items = await loadCategories();
+    const chain = categoryChainFor(items, created.slug);
+    setSelectedCategories((prev) => {
+      const next = new Set(prev);
+      for (const slug of chain) next.add(slug);
+      return next;
+    });
+  };
 
   // Limpiar previews al cerrar
   useEffect(() => {
@@ -390,7 +421,15 @@ export default function NewProductModal({
               selected={selectedCategories}
               onChange={setSelectedCategories}
               loading={loadingCategories}
+              onCategoryCreated={handleCategoryCreated}
             />
+            {hasImportedCategories && (
+              <div className="mt-2 rounded-lg border border-amber-800/50 bg-amber-950/20 p-3 text-xs text-amber-300">
+                Este producto tiene categorías de Importados: todavía no se
+                verá en las categorías del storefront hasta que publiquemos la
+                navegación de catálogos.
+              </div>
+            )}
           </div>
 
           {/* Imágenes */}

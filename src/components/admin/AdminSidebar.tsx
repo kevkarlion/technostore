@@ -4,6 +4,7 @@ import { useAdminStore, adminNavItems as allAdminNavItems } from "@/store/admin-
 import { useAuth } from "@/lib/auth/auth-context";
 import {
   Package,
+  Folder,
   ShoppingCart,
   Users,
   Shield,
@@ -19,6 +20,7 @@ import { clsx } from "clsx";
 // Icon mapping
 const iconMap: Record<string, React.ComponentType<{ className?: string }>> = {
   Package,
+  Folder,
   ShoppingCart,
   Users,
   Shield,

@@ -170,6 +170,52 @@ describe("categoryService", () => {
     expect(result[1].productCount).toBe(0);
   });
 
+  it("rejects a name that already exists under the same parent", async () => {
+    vi.spyOn(categoryRepository, "findById").mockResolvedValue(
+      makeCategory({ id: "root-importados", source: "manual", slug: "importados" })
+    );
+    vi.spyOn(categoryRepository, "findChildren").mockResolvedValue([
+      makeCategory({ id: "child-1", name: "Hardware", parentId: "root-importados" }),
+    ]);
+
+    await expect(
+      categoryService.create({ name: " hardware ", parentId: "root-importados" })
+    ).rejects.toThrow(/already a category named/i);
+  });
+
+  it("rejects creating a child under the supplier taxonomy", async () => {
+    vi.spyOn(categoryRepository, "findById").mockResolvedValue(
+      makeCategory({ id: "root-capelletti", source: "supplier", slug: "capelletti" })
+    );
+
+    await expect(
+      categoryService.create({ name: "Monitor nuevo", parentId: "root-capelletti" })
+    ).rejects.toThrow(/managed by the scraper/i);
+  });
+
+  it("rejects renaming a category to a name that already exists", async () => {
+    vi.spyOn(categoryRepository, "findById").mockResolvedValue(
+      makeCategory({ id: "child-1", name: "Hardware", parentId: "root-importados", source: "manual" })
+    );
+    vi.spyOn(categoryRepository, "findChildren").mockResolvedValue([
+      makeCategory({ id: "child-2", name: "Audio", parentId: "root-importados" }),
+    ]);
+
+    await expect(
+      categoryService.update("child-1", { name: "Audio" })
+    ).rejects.toThrow(/already a category named/i);
+  });
+
+  it("rejects editing a category of the supplier taxonomy", async () => {
+    vi.spyOn(categoryRepository, "findById").mockResolvedValue(
+      makeCategory({ id: "cat-monitores", name: "Monitores", source: "supplier" })
+    );
+
+    await expect(
+      categoryService.update("cat-monitores", { name: "Pantallas" })
+    ).rejects.toThrow(/managed by the scraper/i);
+  });
+
   it("rejects a create without parentId", async () => {
     await expect(
       categoryService.create({ name: "Sin padre" })
@@ -177,16 +223,17 @@ describe("categoryService", () => {
   });
 
   it("inherits source from the parent", async () => {
-    const parent = makeCategory({ id: "parent", source: "supplier" });
+    const parent = makeCategory({ id: "parent", source: "manual" });
     vi.spyOn(categoryRepository, "findById").mockResolvedValue(parent);
+    vi.spyOn(categoryRepository, "findChildren").mockResolvedValue([]);
     const create = vi
       .spyOn(categoryRepository, "create")
-      .mockResolvedValue(makeCategory({ source: "supplier" }));
+      .mockResolvedValue(makeCategory({ source: "manual" }));
 
     await categoryService.create({ name: "Child", parentId: "parent" });
 
     expect(create).toHaveBeenCalledWith(
-      expect.objectContaining({ parentId: "parent", source: "supplier" })
+      expect.objectContaining({ parentId: "parent", source: "manual" })
     );
   });
 

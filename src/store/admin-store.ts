@@ -5,6 +5,7 @@ import { persist } from "zustand/middleware";
 
 export type AdminSection =
   | "products"
+  | "categories"
   | "orders"
   | "customers"
   | "users"
@@ -13,6 +14,7 @@ export type AdminSection =
 
 export const ADMIN_SECTIONS: readonly AdminSection[] = [
   "products",
+  "categories",
   "orders",
   "customers",
   "users",
@@ -35,6 +37,7 @@ export const DEFAULT_ADMIN_NAV_STATE: AdminNavState = {
 export function createDefaultNavState(): Record<AdminSection, AdminNavState> {
   return {
     products: { ...DEFAULT_ADMIN_NAV_STATE },
+    categories: { ...DEFAULT_ADMIN_NAV_STATE },
     orders: { ...DEFAULT_ADMIN_NAV_STATE },
     customers: { ...DEFAULT_ADMIN_NAV_STATE },
     users: { ...DEFAULT_ADMIN_NAV_STATE },
@@ -133,6 +136,7 @@ export const adminNavItems: {
   icon: string;
 }[] = [
   { section: "products", label: "Productos", icon: "Package" },
+  { section: "categories", label: "Categorías", icon: "Folder" },
   { section: "orders", label: "Pedidos", icon: "ShoppingCart" },
   { section: "customers", label: "Clientes", icon: "Users" },
   { section: "users", label: "Usuarios", icon: "Shield" },

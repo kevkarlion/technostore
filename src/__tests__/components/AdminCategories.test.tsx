@@ -56,7 +56,34 @@ const categories = [
     position: 1,
     isVisible: true,
     productCount: 3,
-    children: [],
+    children: [
+      {
+        id: "cat-importados-hardware",
+        name: "Hardware",
+        slug: "importados-hardware",
+        parentId: "root-importados",
+        path: "importados/hardware",
+        depth: 2,
+        source: "manual",
+        position: 0,
+        isVisible: true,
+        productCount: 19,
+        children: [
+          {
+            id: "cat-importados-placas",
+            name: "Placas de Video",
+            slug: "importados-placas-de-video",
+            parentId: "cat-importados-hardware",
+            path: "importados/hardware/placas-de-video",
+            depth: 3,
+            source: "manual",
+            position: 0,
+            isVisible: true,
+            productCount: 19,
+          },
+        ],
+      },
+    ],
   },
 ];
 
@@ -88,7 +115,7 @@ describe("AdminCategories", () => {
       "/api/categories?tree=1&includeDeleted=1"
     );
     expect(screen.getByText(/\/monitores · Nivel 2/)).toBeInTheDocument();
-    expect(screen.getByText(/Nivel 2/)).toBeInTheDocument();
+    expect(screen.getAllByText(/Nivel 2/).length).toBeGreaterThan(0);
     expect(screen.getByText("12 productos")).toBeInTheDocument();
   });
 
@@ -105,7 +132,7 @@ describe("AdminCategories", () => {
     render(<AdminCategories />);
 
     await waitFor(() => expect(screen.getByText("Capelletti")).toBeInTheDocument());
-    fireEvent.click(screen.getByRole("button", { name: "Eliminar Monitores" }));
+    fireEvent.click(screen.getByRole("button", { name: "Eliminar Hardware" }));
 
     await waitFor(() => {
       expect(screen.getByText(/2 hijos/i)).toBeInTheDocument();
@@ -128,7 +155,7 @@ describe("AdminCategories", () => {
     render(<AdminCategories />);
 
     await waitFor(() => expect(screen.getByText("Capelletti")).toBeInTheDocument());
-    fireEvent.click(screen.getByRole("button", { name: "Eliminar Monitores" }));
+    fireEvent.click(screen.getByRole("button", { name: "Eliminar Hardware" }));
 
     await waitFor(() => expect(screen.getByRole("button", { name: "Cancelar" })).toBeInTheDocument());
     fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
@@ -136,5 +163,40 @@ describe("AdminCategories", () => {
     expect(
       fetch.mock.calls.some(([, options]) => options?.method === "DELETE")
     ).toBe(false);
+  });
+
+  it("shows the Capelletti branch as read only", async () => {
+    const fetch = vi.fn().mockReturnValue(response({ items: categories, total: 2 }));
+    vi.stubGlobal("fetch", fetch);
+
+    render(<AdminCategories />);
+
+    await waitFor(() => expect(screen.getByText("Capelletti")).toBeInTheDocument());
+
+    // El scraper es el dueño de la taxonomia de Capelletti: no hay acciones
+    // de edicion, movimiento, baja ni reordenamiento en esa rama.
+    expect(screen.queryByRole("button", { name: "Editar Monitores" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Mover Monitores" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Eliminar Monitores" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Subir Monitores" })
+    ).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Nueva subcategoría de Monitores" })
+    ).toBeNull();
+
+    // En Importados, en cambio, todas las acciones estan disponibles.
+    expect(
+      screen.getByRole("button", { name: "Editar Hardware" })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Mover Hardware" })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Eliminar Hardware" })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Nueva subcategoría de Hardware" })
+    ).toBeInTheDocument();
   });
 });

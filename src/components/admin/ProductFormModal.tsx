@@ -1,16 +1,19 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { X, Loader2, Upload, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import CategoryDropdown from "./CategoryDropdown";
-import type { CategoryDropdownCategory } from "./CategoryDropdown";
+import CategoryDropdown, { categoryChainFor } from "./CategoryDropdown";
+import type {
+  CategoryDropdownCategory,
+  CategoryDropdownCreatedCategory,
+} from "./CategoryDropdown";
 import {
   CATALOG_ROOT_SLUGS,
-  catalogForCategories,
-  catalogForProductOrigin,
+  IMPORTADOS_ROOT_SLUG,
+  type Catalog,
 } from "@/domain/catalog";
 import type { ProductOrigin } from "@/domain/models/product";
 
@@ -84,6 +87,9 @@ export default function ProductFormModal({
   const [errors, setErrors] = useState<FormErrors>({});
   const [submitting, setSubmitting] = useState(false);
   const [categories, setCategories] = useState<Category[]>([]);
+  // Origen real del producto editado: define si el admin puede tocar sus
+  // categorías (manual) o si las define el scrape (supplier).
+  const [productOrigin, setProductOrigin] = useState<ProductOrigin>("manual");
   const [selectedCategories, setSelectedCategories] = useState<Set<string>>(
     new Set()
   );
@@ -135,51 +141,98 @@ export default function ProductFormModal({
   }, [open, editProduct]);
 
   // Load only the catalog that owns the product.
+  const loadCategories = useCallback(async (): Promise<Category[]> => {
+    setLoadingCategories(true);
+    try {
+      let origin: ProductOrigin = editProduct?.origin ?? "manual";
+      let currentCategories: string[] = editProduct?.categories ?? [];
+
+      if (!editProduct?.origin && productId) {
+        const productResponse = await fetch(`/api/products/${productId}`);
+        if (productResponse.ok) {
+          const product = await productResponse.json();
+          origin = product.origin === "supplier" ? "supplier" : "manual";
+          currentCategories = product.categories ?? [];
+        }
+      }
+      setProductOrigin(origin);
+
+      // A scraped product keeps the category the scrape gave it: the admin
+      // does not pick categories for the supplier catalog. A manually loaded
+      // product is always classified on the imported tree.
+      const catalog: Catalog = origin === "supplier" ? "capelletti" : "importados";
+      const source = catalog === "importados" ? "manual" : "supplier";
+
+      const response = await fetch(`/api/categories?tree=1&source=${source}`);
+      if (!response.ok) throw new Error("Error al cargar categorías");
+      const data = await response.json();
+      const items = filterCatalogTree(data.items || [], catalog);
+      setCategories(items);
+      return items;
+    } catch (err) {
+      console.error("[ProductForm] Error loading categories:", err);
+      toast.error("Error al cargar categorías");
+      return [];
+    } finally {
+      setLoadingCategories(false);
+    }
+  }, [editProduct?.origin, editProduct?.categories, productId]);
+
   useEffect(() => {
     if (!open) return;
-    let cancelled = false;
+    loadCategories();
+  }, [open, loadCategories]);
 
-    const load = async () => {
-      setLoadingCategories(true);
-      try {
-        let origin: ProductOrigin = editProduct?.origin ?? "manual";
-        let currentCategories: string[] = editProduct?.categories ?? [];
+  // Recarga el árbol y deja la categoría recién creada seleccionada
+  // junto con su cadena de ancestros.
+  const handleCategoryCreated = async (
+    created: CategoryDropdownCreatedCategory
+  ) => {
+    const items = await loadCategories();
+    const chain = categoryChainFor(items, created.slug);
+    setSelectedCategories((prev) => {
+      const next = new Set(prev);
+      for (const slug of chain) next.add(slug);
+      return next;
+    });
+  };
 
-        if (!editProduct?.origin && productId) {
-          const productResponse = await fetch(`/api/products/${productId}`);
-          if (productResponse.ok) {
-            const product = await productResponse.json();
-            origin = product.origin === "supplier" ? "supplier" : "manual";
-            currentCategories = product.categories ?? [];
-          }
-        }
+  // Aviso de visibilidad: las categorías de Importados todavía no están
+  // publicadas en la navegación del storefront.
+  const hasImportedCategories = Array.from(selectedCategories).some((slug) =>
+    slug.startsWith(`${IMPORTADOS_ROOT_SLUG}-`)
+  );
 
-        // The catalog of a product is the one its CURRENT categories belong
-        // to: a product loaded by hand can still sit in the supplier tree
-        // until the imported catalog is published on the storefront.
-        const catalog = catalogForCategories(currentCategories) ??
-          catalogForProductOrigin(origin);
-        const source = catalog === "importados" ? "manual" : "supplier";
+  // Un producto del scrapeo no se reclasifica desde el admin: su categoría
+  // es la que le puso el proveedor.
+  const isSupplierProduct = productOrigin === "supplier";
 
-        const response = await fetch(`/api/categories?tree=1&source=${source}`);
-        if (!response.ok) throw new Error("Error al cargar categorías");
-        const data = await response.json();
-        if (!cancelled) {
-          setCategories(filterCatalogTree(data.items || [], catalog));
-        }
-      } catch (err) {
-        console.error("[ProductForm] Error loading categories:", err);
-        if (!cancelled) toast.error("Error al cargar categorías");
-      } finally {
-        if (!cancelled) setLoadingCategories(false);
+  // Nombres legibles de las categorías actuales (para los avisos de solo
+  // lectura): se resuelven contra el árbol cargado.
+  const categoryNameBySlug = useMemo(() => {
+    const names = new Map<string, string>();
+    const walk = (nodes: Category[]) => {
+      for (const node of nodes) {
+        names.set(node.slug, node.name);
+        if (node.children) walk(node.children);
       }
     };
+    walk(categories);
+    return names;
+  }, [categories]);
 
-    load();
-    return () => {
-      cancelled = true;
-    };
-  }, [open, editProduct?.origin, editProduct?.categories, productId]);
+  const currentCategoryNames = (editProduct?.categories ?? []).map(
+    (slug) => categoryNameBySlug.get(slug) ?? slug
+  );
+
+  // Los productos manuales que todavía apuntan a una hoja de Capelletti.
+  const legacyCategoryNames = isSupplierProduct
+    ? []
+    : currentCategoryNames.filter((_, index) =>
+        !(editProduct?.categories ?? [])[index]?.startsWith(
+          `${IMPORTADOS_ROOT_SLUG}-`
+        )
+      );
 
   if (!open) return null;
 
@@ -496,12 +549,44 @@ export default function ProductFormModal({
             <label className="mb-1 block text-sm font-medium text-[var(--foreground)]">
               Categorías
             </label>
-            <CategoryDropdown
-              categories={categories}
-              selected={selectedCategories}
-              onChange={setSelectedCategories}
-              loading={loadingCategories}
-            />
+            {isSupplierProduct ? (
+              <div className="rounded-lg border border-slate-800 bg-slate-900/40 p-3">
+                <p className="text-sm text-[var(--foreground)]">
+                  {currentCategoryNames.length > 0
+                    ? currentCategoryNames.join(", ")
+                    : "La define el scrape del proveedor"}
+                </p>
+                <p className="mt-1 text-xs text-[var(--foreground-muted)]">
+                  Este producto viene del scrapeo de Cappelletti: la categoría
+                  la define el proveedor y no se modifica desde acá.
+                </p>
+              </div>
+            ) : (
+              <CategoryDropdown
+                categories={categories}
+                selected={selectedCategories}
+                onChange={setSelectedCategories}
+                loading={loadingCategories}
+                onCategoryCreated={handleCategoryCreated}
+              />
+            )}
+            {legacyCategoryNames.length > 0 && !isSupplierProduct && (
+              <div className="mt-2 rounded-lg border border-slate-800 bg-slate-900/40 p-3 text-xs text-[var(--foreground-muted)]">
+                Hoy está en{" "}
+                <span className="font-medium text-[var(--foreground)]">
+                  {legacyCategoryNames.join(", ")}
+                </span>{" "}
+                (catálogo Capelletti). Se migra al catálogo Importados cuando
+                publiquemos la navegación de catálogos.
+              </div>
+            )}
+            {hasImportedCategories && (
+              <div className="mt-2 rounded-lg border border-amber-800/50 bg-amber-950/20 p-3 text-xs text-amber-300">
+                Este producto tiene categorías de Importados: todavía no se
+                verá en las categorías del storefront hasta que publiquemos la
+                navegación de catálogos.
+              </div>
+            )}
           </div>
 
           {/* Imágenes */}

@@ -4,6 +4,11 @@ Reorganize the category system into two root catalogs — **Capelletti** (produc
 
 Branch: `feat/category-catalogs` (stacked on `feat/product-origin`, which owns the product `origin` field this work depends on).
 
+- **S12** — Sección "Categorías" en `/admin`: `AdminCategories` conectada al `AdminSection`, al sidebar y al sync de URL. La rama **Capelletti** se muestra como gestionada por el scraper (solo lectura, con aviso); en **Importados** se pueden crear, renombrar, mover, reordenar, dar de baja y restaurar **hijos** (nivel 1) y **nietos** (nivel 2).
+- **S13** — Creación rápida desde el formulario de Producto: dentro del `CategoryDropdown` hay un "+ Nueva categoría / subcategoría" con un mini-form de **nombre** y **padre** (raíz `Importados` → crea un hijo; un hijo existente → crea un nieto). Valida nombres duplicados bajo el mismo padre, el backend genera el slug `importados-...`, se recarga el árbol y la nueva queda seleccionada.
+- **S14** — Asignación hijo + nieto: al seleccionar un nieto (`Importados > Hardware > Placas de video`) el producto queda vinculado al nieto **y** a su hijo padre, igual que los productos de Capelletti guardan `["notebooks","computadoras"]`, para que aparezca filtrando por cualquiera de los dos.
+- **S15** — Aviso de visibilidad: se permite asignar categorías de `Importados` a productos nuevos o editados, con un aviso claro en el formulario de que esos productos todavía no se verán en las categorías del storefront hasta que publiquemos la navegación de catálogos.
+
 ## Specs
 
 - **S1** — Two root categories in the `categories` collection: `capelletti` (`source: "supplier"`) and `importados` (`source: "manual"`). The 15 current roots become children of `capelletti`.
@@ -99,6 +104,11 @@ Rules enforced by the service layer:
 2. `scripts/seed-importados-categories.ts` — creates the 11 nodes needed by the manual products: root `importados` + parents `hardware`, `computadoras`, `telefonia`, `audio`, `gaming` + leaves `placas-de-video`, `notebooks`, `celulares`, `parlantes`, `consolas` (slugs prefixed `importados-`).
 3. `scripts/migrate-manual-products.ts` — re-points the 38 products with `origin: "manual"` to the imported counterpart of each category they carry today (e.g. `["placas-de-video","hardware"]` → `["importados-placas-de-video","importados-hardware"]`), preserving cardinality.
 
+- **T7** — (S12) Sección Categorías en el admin: `AdminSection`, sidebar, `SectionRenderer`, sync de URL + Capelletti en solo lectura con aviso. Route: parent. Commit: pendiente.
+- **T8** — (S13, S14, S15) Mini-form de creación en `CategoryDropdown`, selección con cadena de ancestros y aviso de visibilidad en los formularios de producto. Route: delegated writer. Commit: pendiente.
+- **T9** — (S13) Validación de nombre duplicado bajo el mismo padre en el backend. Route: parent. Commit: pendiente.
+- **T10** — (S12..S15) Verificación del flujo completo en `/admin` con la app levantada. Route: parent. Commit: pendiente.
+
 ## Tasks
 
 - **T1** — (S1, S2, S3) Category domain: model, DTO, catalog types, repository reads/writes with the new fields, indexes and the unique slug. Route: delegated writer. Commit: pendiente.
@@ -108,7 +118,20 @@ Rules enforced by the service layer:
 - **T5** — (S10, S11) Compatibility verification: scraper dry run against the migrated data, storefront regression checks, full suite. Route: parent. Commit: pendiente.
 - **T6** — (S1, S11) Storefront: the navigation must show both roots from the database (today it is a hardcoded constant) and the category page must list the products of a node and its descendants. Route: delegated writer. Commit: `ac41b83` **REVERTIDO por decisión del usuario (L16)**; el trabajo de backend queda (métodos por path en el repository + sus tests).
 
+- **L17** — Decisiones del usuario (cierre del alcance del admin): **Opción C** (sección Categorías + creación rápida desde el form de producto) con la **opción (i)** de visibilidad (se permite asignar categorías importadas y se avisa que no se verán en el storefront hasta publicar la navegación de catálogos). Reglas cerradas: Capelletti se muestra como gestionada por el scraper (solo lectura con aviso); Importados opera igual (crear, renombrar, mover, reordenar, soft delete y restore) sobre hijos y nietos; la creación rápida genera el slug `importados-...` en el backend, valida nombres duplicados bajo el mismo padre, recarga el árbol y deja la categoría seleccionada; al elegir un nieto el producto queda vinculado al nieto y a su padre; se avisa de la visibilidad.
+
 ## Log
+- **L22** — El usuario aclaró el item de categorías del modal de editar producto: "debería dejarme solamente elegir entre manual y ahí poder elegir, ya que los scrapeados vienen con su propia categoría". Corregido:
+  - Un producto **scrapeado** muestra su categoría en **solo lectura** ("Memorias — Este producto viene del scrapeo de Cappelletti: la categoría la define el proveedor y no se modifica desde acá") y **no** hay selector.
+  - Un producto **manual** se clasifica siempre en el árbol **Importados** (antes el modal derivaba el catálogo de las categorías actuales del producto, así que a un scrapeado le mostraba las 142 categorías del proveedor y le dejaba cambiar la que puso el scrape).
+  - El `origin` ahora llega al modal: `AdminProducts` lo pasa con el producto que carga para editar (antes el modal no podía resolverlo y todo caía en "manual").
+- **L23** — Decisión del usuario sobre los 38 manuales que seguían en hojas de Capelletti (por el rollback de L16): **re-apuntarlos al catálogo Importados ahora**. Ejecutado `scripts/migrate-manual-products.ts` (hacia adelante): los 38 quedaron con `importados-*` conservando la cardinalidad (hoja + padre). Consecuencia asumida: esos productos **dejan de listarse** en las páginas de categoría actuales del storefront (`/categorias/notebooks` pasa a mostrar solo los scrapeados) y quedan en `/categorias/importados-notebooks`, que todavía no está en la navegación hasta que se publiquen los catálogos.
+- **L18** — T7+T8+T9+T10 cerrados: sección Categorías montada (`AdminSection`, sidebar con icono `Folder`, `SectionRenderer`), Capelletti en solo lectura con aviso, Importados con todas las acciones sobre hijos y nietos, backend挡住 el alta/edición en la rama del proveedor y los nombres duplicados bajo el mismo padre, alta rápida en el `CategoryDropdown` (nombre + padre: raíz `Importados` → hijo, hijo existente → nieto), selección con cadena de ancestros y aviso de visibilidad en los dos formularios.
+- **L19** — Verificación con navegador real (Playwright contra la app levantada): **16/16 OK**. Login, la sección carga y la URL queda en `?section=categories`, el sidebar muestra la entrada, Capelletti aparece sin acciones de edición, Importados > Hardware tiene todas, el alta rápida ofrece la raíz y sus hijos, se crean un hijo y un nieto, el nieto queda seleccionado con su padre ("2 categorías seleccionadas"), aparece el aviso de visibilidad y el nombre duplicado se rechaza. Script en `scripts/verify-admin-categories.mjs` (borra al final las categorías de prueba).
+- **L20** — Dos bugs reales encontrados verificando:
+  - Faltaba `categories` en `createDefaultNavState()` → el sync de URL leía `navState["categories"].search` de un `undefined` y reventaba en runtime.
+  - El deep-link `?section=...` **no funciona para ninguna sección** (preexistente): `useSearchParams()` devuelve vacío en el primer render y el efecto de hidratación se marca como hecho, así que siempre arranca en `products`. El sidebar sí funciona. No se tocó (afecta a todas las secciones y excede el alcance).
+- **L21** — `tsc --noEmit` no está chequeando los tipos del repo: el error de sintaxis preexistente de `progressive-navbar.tsx` (TS17008) hace que TypeScript omita los diagnósticos semánticos (92 errores ocultos). Por eso un `Record<AdminSection, ...>` incompleto no se detectó. Verificado con una prueba de cordura. Los cambios de esta tanda se validaron con la suite y con el navegador, no con tsc.
 
 - **L1** — "debemos trabajar en lo siguiente. tenemos los productos del scrapeo de la web capeleti. pero tambien tenemos productos que se cargan manualmente. necesito que veamos eso" (origin feature, `feat/product-origin`).
 - **L2** — Auditoría del estado actual: 141 categorías (15 raíces + 126 hijos, profundidad 2), `parentId` guarda el **slug** del padre y no el ObjectId, único índice `_id`, sin `position`/`deletedAt`/`source`; `AdminCategories.tsx` es mock total; la taxonomía está duplicada en 4 lugares (`config.ts`, DB, `JOTAKP_CATEGORIES`, `category-showcase`); `upsertMany` hace `$set: {...cat}` y pisaría un `parentId` nuevo.

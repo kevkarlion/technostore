@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import CategoryDropdown from "@/components/admin/CategoryDropdown";
 
 const categories = [
@@ -53,7 +53,47 @@ const categories = [
   },
 ];
 
+const supplierCategories = [
+  {
+    id: "capelletti-root",
+    name: "Capelletti",
+    slug: "capelletti",
+    parentId: null,
+    path: "capelletti",
+    depth: 1,
+    source: "supplier" as const,
+    position: 0,
+    isVisible: true,
+    children: [
+      {
+        id: "notebooks",
+        name: "Notebooks",
+        slug: "notebooks",
+        parentId: "capelletti-root",
+        path: "capelletti/notebooks",
+        depth: 2,
+        source: "supplier" as const,
+        position: 0,
+        isVisible: true,
+      },
+    ],
+  },
+];
+
+function openDropdown() {
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: /seleccionar categorías|categorías seleccionadas/i,
+    })
+  );
+}
+
 describe("CategoryDropdown", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
   it("renders a multilevel tree grouped by catalog", () => {
     render(
       <CategoryDropdown
@@ -63,14 +103,14 @@ describe("CategoryDropdown", () => {
       />
     );
 
-    fireEvent.click(screen.getByRole("button", { name: /seleccionar categorías/i }));
+    openDropdown();
 
     expect(screen.getByText("Importados")).toBeInTheDocument();
     expect(screen.getByText("Hardware")).toBeInTheDocument();
     expect(screen.getByText("Placas de video")).toBeInTheDocument();
   });
 
-  it("selects a leaf by slug", () => {
+  it("selects a leaf by slug together with its ancestor chain", () => {
     const onChange = vi.fn();
     render(
       <CategoryDropdown
@@ -80,11 +120,11 @@ describe("CategoryDropdown", () => {
       />
     );
 
-    fireEvent.click(screen.getByRole("button", { name: /seleccionar categorías/i }));
+    openDropdown();
     fireEvent.click(screen.getByRole("checkbox", { name: "Placas de video" }));
 
     expect(onChange).toHaveBeenCalledWith(
-      new Set(["importados-placas-de-video"])
+      new Set(["importados-placas-de-video", "importados-hardware"])
     );
   });
 
@@ -98,13 +138,251 @@ describe("CategoryDropdown", () => {
       />
     );
 
-    fireEvent.click(screen.getByRole("button", { name: /seleccionar categorías/i }));
+    openDropdown();
     fireEvent.click(
       screen.getByRole("button", { name: "Seleccionar todo el subárbol (2)" })
     );
 
     expect(onChange).toHaveBeenCalledWith(
-      new Set(["importados-placas-de-video", "importados-procesadores"])
+      new Set([
+        "importados-placas-de-video",
+        "importados-procesadores",
+        "importados-hardware",
+      ])
     );
+  });
+
+  it("selects a grandchild together with its parent child", () => {
+    const onChange = vi.fn();
+    render(
+      <CategoryDropdown
+        categories={categories}
+        selected={new Set()}
+        onChange={onChange}
+      />
+    );
+
+    openDropdown();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Placas de video" }));
+
+    expect(onChange).toHaveBeenCalledWith(
+      new Set(["importados-placas-de-video", "importados-hardware"])
+    );
+  });
+
+  it("does not select the catalog root when selecting a parent", () => {
+    const onChange = vi.fn();
+    render(
+      <CategoryDropdown
+        categories={categories}
+        selected={new Set()}
+        onChange={onChange}
+      />
+    );
+
+    openDropdown();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Hardware" }));
+
+    expect(onChange).toHaveBeenCalled();
+    const selection = onChange.mock.calls[0][0] as Set<string>;
+    expect(selection.has("importados")).toBe(false);
+    expect(selection.has("importados-hardware")).toBe(true);
+    expect(selection.has("importados-placas-de-video")).toBe(true);
+  });
+
+  it("removes the node, its descendants and its ancestors when deselecting", () => {
+    const onChange = vi.fn();
+    render(
+      <CategoryDropdown
+        categories={categories}
+        selected={new Set([
+          "importados-hardware",
+          "importados-placas-de-video",
+          "importados-procesadores",
+        ])}
+        onChange={onChange}
+      />
+    );
+
+    openDropdown();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Placas de video" }));
+
+    expect(onChange).toHaveBeenCalledWith(
+      new Set(["importados-procesadores"])
+    );
+  });
+
+  it("offers the quick creation control for the imported tree", () => {
+    render(
+      <CategoryDropdown
+        categories={categories}
+        selected={new Set()}
+        onChange={vi.fn()}
+      />
+    );
+
+    openDropdown();
+
+    expect(
+      screen.getByRole("button", { name: "+ Nueva categoría / subcategoría" })
+    ).toBeInTheDocument();
+  });
+
+  it("does not offer the quick creation control for the supplier tree", () => {
+    render(
+      <CategoryDropdown
+        categories={supplierCategories}
+        selected={new Set()}
+        onChange={vi.fn()}
+      />
+    );
+
+    openDropdown();
+
+    expect(
+      screen.queryByRole("button", { name: "+ Nueva categoría / subcategoría" })
+    ).not.toBeInTheDocument();
+  });
+
+  it("creates a category with the chosen parent and reports it", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 201,
+      json: () =>
+        Promise.resolve({
+          id: "new-category",
+          name: "Placas de video",
+          slug: "importados-placas-de-video-2",
+          parentId: "hardware",
+        }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const onCategoryCreated = vi.fn();
+
+    render(
+      <CategoryDropdown
+        categories={categories}
+        selected={new Set()}
+        onChange={vi.fn()}
+        onCategoryCreated={onCategoryCreated}
+      />
+    );
+
+    openDropdown();
+    fireEvent.click(
+      screen.getByRole("button", { name: "+ Nueva categoría / subcategoría" })
+    );
+    fireEvent.change(screen.getByLabelText("Nombre de la nueva categoría"), {
+      target: { value: "  Placas de video  " },
+    });
+    fireEvent.change(screen.getByLabelText("Padre de la nueva categoría"), {
+      target: { value: "hardware" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Crear" }));
+
+    await waitFor(() => {
+      expect(onCategoryCreated).toHaveBeenCalledWith({
+        id: "new-category",
+        name: "Placas de video",
+        slug: "importados-placas-de-video-2",
+        parentId: "hardware",
+      });
+    });
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/categories",
+      expect.objectContaining({ method: "POST" })
+    );
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body as string);
+    expect(body).toEqual({
+      name: "Placas de video",
+      parentId: "hardware",
+    });
+  });
+
+  it("only offers the imported root and its children as parents", () => {
+    render(
+      <CategoryDropdown
+        categories={categories}
+        selected={new Set()}
+        onChange={vi.fn()}
+      />
+    );
+
+    openDropdown();
+    fireEvent.click(
+      screen.getByRole("button", { name: "+ Nueva categoría / subcategoría" })
+    );
+
+    const select = screen.getByLabelText(
+      "Padre de la nueva categoría"
+    ) as HTMLSelectElement;
+    const options = Array.from(select.options).map((option) => option.text);
+    expect(options).toEqual(["Importados", "Hardware"]);
+  });
+
+  it("shows a readable message when the backend rejects the name", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: false,
+        status: 400,
+        json: () =>
+          Promise.resolve({
+            message:
+              'There is already a category named "Placas de video" under this parent',
+          }),
+      })
+    );
+
+    render(
+      <CategoryDropdown
+        categories={categories}
+        selected={new Set()}
+        onChange={vi.fn()}
+        onCategoryCreated={vi.fn()}
+      />
+    );
+
+    openDropdown();
+    fireEvent.click(
+      screen.getByRole("button", { name: "+ Nueva categoría / subcategoría" })
+    );
+    fireEvent.change(screen.getByLabelText("Nombre de la nueva categoría"), {
+      target: { value: "Placas de video" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Crear" }));
+
+    await waitFor(() => {
+      expect(
+        screen.getByText("Ya existe una categoría con ese nombre bajo este padre")
+      ).toBeInTheDocument();
+    });
+  });
+
+  it("does not submit an empty name", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(
+      <CategoryDropdown
+        categories={categories}
+        selected={new Set()}
+        onChange={vi.fn()}
+      />
+    );
+
+    openDropdown();
+    fireEvent.click(
+      screen.getByRole("button", { name: "+ Nueva categoría / subcategoría" })
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Crear" }));
+
+    await waitFor(() => {
+      expect(
+        screen.getByText("Escribe un nombre para la categoría")
+      ).toBeInTheDocument();
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

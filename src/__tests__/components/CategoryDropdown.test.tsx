@@ -275,10 +275,7 @@ describe("CategoryDropdown", () => {
     fireEvent.change(screen.getByLabelText("Nombre de la nueva categoría"), {
       target: { value: "  Placas de video  " },
     });
-    fireEvent.change(screen.getByLabelText("Padre de la nueva categoría"), {
-      target: { value: "hardware" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Crear" }));
+    fireEvent.click(screen.getByRole("button", { name: "Crear categoría" }));
 
     await waitFor(() => {
       expect(onCategoryCreated).toHaveBeenCalledWith({
@@ -296,11 +293,11 @@ describe("CategoryDropdown", () => {
     const body = JSON.parse(fetchMock.mock.calls[0][1].body as string);
     expect(body).toEqual({
       name: "Placas de video",
-      parentId: "hardware",
+      parentId: "root",
     });
   });
 
-  it("only offers the imported root and its children as parents", () => {
+  it("offers the children of Importados as parents of a subcategory", () => {
     render(
       <CategoryDropdown
         categories={categories}
@@ -313,12 +310,141 @@ describe("CategoryDropdown", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "+ Nueva categoría / subcategoría" })
     );
+    fireEvent.click(screen.getByRole("tab", { name: "Nueva subcategoría" }));
 
-    const select = screen.getByLabelText(
-      "Padre de la nueva categoría"
-    ) as HTMLSelectElement;
-    const options = Array.from(select.options).map((option) => option.text);
-    expect(options).toEqual(["Importados", "Hardware"]);
+    const group = screen.getByRole("radiogroup", {
+      name: "Categoría padre de la subcategoría",
+    });
+    const labels = Array.from(group.querySelectorAll("label")).map(
+      (label) => label.textContent?.trim()
+    );
+    expect(labels).toEqual(["Hardware", "+ Crear una categoría padre…"]);
+  });
+
+  it("creates a subcategory under the chosen child", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 201,
+      json: () =>
+        Promise.resolve({
+          id: "new-subcategory",
+          name: "Placas de video",
+          slug: "importados-placas-de-video",
+          parentId: "hardware",
+        }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const onCategoryCreated = vi.fn();
+
+    render(
+      <CategoryDropdown
+        categories={categories}
+        selected={new Set()}
+        onChange={vi.fn()}
+        onCategoryCreated={onCategoryCreated}
+      />
+    );
+
+    openDropdown();
+    fireEvent.click(
+      screen.getByRole("button", { name: "+ Nueva categoría / subcategoría" })
+    );
+    fireEvent.click(screen.getByRole("tab", { name: "Nueva subcategoría" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Hardware" }));
+    fireEvent.change(
+      screen.getByLabelText("Nombre de la nueva subcategoría"),
+      { target: { value: "Placas de video" } }
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Crear subcategoría" })
+    );
+
+    await waitFor(() => {
+      expect(onCategoryCreated).toHaveBeenCalledWith(
+        expect.objectContaining({ slug: "importados-placas-de-video" })
+      );
+    });
+
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body as string);
+    expect(body).toEqual({
+      name: "Placas de video",
+      parentId: "hardware",
+    });
+  });
+
+  it("creates the missing parent first and then the subcategory", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 201,
+        json: () =>
+          Promise.resolve({
+            id: "new-parent",
+            name: "Hardware",
+            slug: "importados-hardware",
+            parentId: "importados",
+          }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 201,
+        json: () =>
+          Promise.resolve({
+            id: "new-child",
+            name: "Placas de video",
+            slug: "importados-placas-de-video",
+            parentId: "new-parent",
+          }),
+      });
+    vi.stubGlobal("fetch", fetchMock);
+    const onCategoryCreated = vi.fn();
+
+    render(
+      <CategoryDropdown
+        categories={categories}
+        selected={new Set()}
+        onChange={vi.fn()}
+        onCategoryCreated={onCategoryCreated}
+      />
+    );
+
+    openDropdown();
+    fireEvent.click(
+      screen.getByRole("button", { name: "+ Nueva categoría / subcategoría" })
+    );
+    fireEvent.click(screen.getByRole("tab", { name: "Nueva subcategoría" }));
+    fireEvent.click(
+      screen.getByRole("radio", { name: "+ Crear una categoría padre…" })
+    );
+    fireEvent.change(
+      screen.getByLabelText("Nombre de la nueva categoría padre"),
+      { target: { value: "Hardware" } }
+    );
+    fireEvent.change(
+      screen.getByLabelText("Nombre de la nueva subcategoría"),
+      { target: { value: "Placas de video" } }
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Crear subcategoría" })
+    );
+
+    await waitFor(() => {
+      expect(onCategoryCreated).toHaveBeenCalledWith(
+        expect.objectContaining({ id: "new-child" })
+      );
+    });
+
+    // Dos llamadas: primero el padre (hijo de Importados), después el nieto.
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body as string)).toEqual({
+      name: "Hardware",
+      parentId: "root",
+    });
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body as string)).toEqual({
+      name: "Placas de video",
+      parentId: "new-parent",
+    });
   });
 
   it("shows a readable message when the backend rejects the name", async () => {
@@ -351,7 +477,7 @@ describe("CategoryDropdown", () => {
     fireEvent.change(screen.getByLabelText("Nombre de la nueva categoría"), {
       target: { value: "Placas de video" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Crear" }));
+    fireEvent.click(screen.getByRole("button", { name: "Crear categoría" }));
 
     await waitFor(() => {
       expect(
@@ -376,7 +502,7 @@ describe("CategoryDropdown", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "+ Nueva categoría / subcategoría" })
     );
-    fireEvent.click(screen.getByRole("button", { name: "Crear" }));
+    fireEvent.click(screen.getByRole("button", { name: "Crear categoría" }));
 
     await waitFor(() => {
       expect(

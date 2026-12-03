@@ -93,6 +93,33 @@ function buildAncestorMap(roots: TreeNode[]): Map<string, TreeNode[]> {
  * Returns the slug plus the chain of ancestors (inside the received tree)
  * of the given category slug. Roots are excluded from the chain.
  */
+/**
+ * Orders the category slugs of a product from the most specific to the
+ * least specific one (the leaf first, then its ancestors).
+ *
+ * The first slug is the one the admin list and the product page show, and the
+ * one the default profit margin is inherited from, so it has to be the most
+ * specific category of the product.
+ */
+export function sortBySpecificity(
+  slugs: string[],
+  categories: CategoryDropdownCategory[]
+): string[] {
+  const depthBySlug = new Map<string, number>();
+
+  const walk = (nodes: CategoryDropdownCategory[]) => {
+    for (const node of nodes) {
+      depthBySlug.set(node.slug, node.depth ?? 1);
+      if (node.children) walk(node.children);
+    }
+  };
+  walk(categories);
+
+  return [...slugs].sort(
+    (a, b) => (depthBySlug.get(b) ?? 0) - (depthBySlug.get(a) ?? 0)
+  );
+}
+
 export function categoryChainFor(
   categories: CategoryDropdownCategory[],
   slug: string

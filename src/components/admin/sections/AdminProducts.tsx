@@ -32,6 +32,8 @@ interface Product {
   stock: number;
   inStock: boolean;
   category: string;
+  /** Slugs de las categorías del producto (la hoja viene primero) */
+  categories?: string[];
   status: string;
   imageUrl?: string;
   /** Origen explícito del producto */
@@ -48,6 +50,20 @@ interface Product {
 const SUPPLIER_LABELS: Record<string, string> = {
   jotakp: "Cappelletti",
 };
+
+/**
+ * Nombre legible de la categoría principal del producto (la hoja).
+ * Si el árbol todavía no está cargado, cae al slug.
+ */
+function productCategoryName(
+  product: { category?: string; categories?: string[] },
+  names: Record<string, string>
+): string {
+  const slug =
+    product.categories?.[0] ?? product.category ?? "";
+  if (!slug) return "Sin categoría";
+  return names[slug] ?? slug;
+}
 
 function originBadgeLabel(origin?: string, supplier?: string): string {
   if (origin === "manual") return "Manual";
@@ -128,6 +144,8 @@ export default function AdminProducts() {
     origin?: "manual" | "supplier";
   } | null>(null);
   const [loadingEdit, setLoadingEdit] = useState(false);
+  // Nombres de las categorías: la lista muestra el nombre y no el slug.
+  const [categoryNames, setCategoryNames] = useState<Record<string, string>>({});
   const [toggleLoading, setToggleLoading] = useState<string | null>(null);
   const [pendingToggle, setPendingToggle] = useState<Product | null>(null);
   const [pendingDelete, setPendingDelete] = useState<Product | null>(null);
@@ -194,6 +212,7 @@ export default function AdminProducts() {
         stock: p.stock ?? p.stockQuantity ?? 0,
         inStock: p.inStock ?? false,
         category: p.categories?.[0] || "Sin categoría",
+        categories: p.categories ?? [],
         status: p.status || "active",
         origin: p.origin,
         supplier: p.supplier,
@@ -227,6 +246,38 @@ export default function AdminProducts() {
       setNavState("products", { search: value, page: 1 });
     }, 350);
   };
+
+  // Los nombres de las categorías se cargan una vez: la lista los muestra
+  // en vez de mostrar el slug crudo.
+  useEffect(() => {
+    let cancelled = false;
+
+    const loadCategoryNames = async () => {
+      try {
+        const response = await fetch("/api/categories?tree=1");
+        if (!response.ok) return;
+        const data = await response.json();
+        const names: Record<string, string> = {};
+
+        const walk = (nodes: any[]) => {
+          for (const node of nodes ?? []) {
+            names[node.slug] = node.name;
+            if (node.children) walk(node.children);
+          }
+        };
+        walk(data.items || []);
+
+        if (!cancelled) setCategoryNames(names);
+      } catch (err) {
+        console.error("[AdminProducts] Error loading category names:", err);
+      }
+    };
+
+    loadCategoryNames();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Fetch cuando cambia searchQuery, currentPage, statusFilter u originFilter
   useEffect(() => {
@@ -587,8 +638,11 @@ export default function AdminProducts() {
                     />
                   </td>
                   <td className="px-3 py-3">
-                    <span className="text-sm text-[var(--foreground-muted)]">
-                      {product.category}
+                    <span
+                      className="text-sm text-[var(--foreground-muted)]"
+                      title={product.categories?.join(" · ") || undefined}
+                    >
+                      {productCategoryName(product, categoryNames)}
                     </span>
                   </td>
                   <td className="px-3 py-3">
@@ -804,7 +858,7 @@ export default function AdminProducts() {
                     {cleanProductName(product.name)}
                   </p>
                   <p className="mt-0.5 text-xs text-[var(--foreground-muted)]">
-                    {product.category}
+                    {productCategoryName(product, categoryNames)}
                   </p>
                   <OriginBadge
                     origin={product.origin}

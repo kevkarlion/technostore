@@ -5,7 +5,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { X, Loader2, Upload, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import CategoryDropdown, { categoryChainFor } from "./CategoryDropdown";
+import CategoryDropdown, {
+  categoryChainFor,
+  sortBySpecificity,
+} from "./CategoryDropdown";
 import type {
   CategoryDropdownCategory,
   CategoryDropdownCreatedCategory,
@@ -343,7 +346,12 @@ export default function ProductFormModal({
         stock: parseInt(form.stock, 10),
         inStock: parseInt(form.stock, 10) > 0,
         status: form.status,
-        categories: Array.from(selectedCategories),
+        // La hoja primero: es la categoría que se muestra y de la que se
+        // hereda el margen por defecto.
+        categories: sortBySpecificity(
+          Array.from(selectedCategories),
+          categories
+        ),
         imageUrls,
       };
 

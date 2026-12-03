@@ -239,7 +239,12 @@ export default function NewProductModal({
         stock: parseInt(form.stock, 10),
         inStock: parseInt(form.stock, 10) > 0,
         status: form.status,
-        categories: Array.from(selectedCategories),
+        // La hoja primero: es la categoría que se muestra y de la que se
+        // hereda el margen por defecto.
+        categories: sortBySpecificity(
+          Array.from(selectedCategories),
+          categories
+        ),
         imageUrls,
       };
 
